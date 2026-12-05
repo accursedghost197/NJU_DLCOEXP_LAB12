@@ -1,0 +1,25 @@
+# This snapshot includes lab12 and the earlier modules it references.
+/lab0*/
+/lab10/*
+!/lab10/rtl/
+/lab10/rtl/*
+!/lab10/rtl/rv32ip.v
+/lab11/*
+!/lab11/rtl/
+!/lab11/sim/
+/lab11/rtl/*
+!/lab11/rtl/ps2_keyboard.v
+!/lab11/rtl/key_decode.v
+!/lab11/rtl/font_rom.v
+!/lab11/rtl/vga_ctrl.v
+!/lab11/rtl/font.mem
+/lab11/sim/*
+!/lab11/sim/ps2_keyboard_model.v
+
+# Vivado run products and intermediate firmware binaries.
+/lab12/.Xil/
+/lab12/lab12.*/
+*.log
+*.jou
+/lab12/firmware/*.elf
+/lab12/firmware/*.bin
