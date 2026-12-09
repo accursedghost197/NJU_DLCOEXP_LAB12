@@ -1,0 +1,78 @@
+# NJU DLCOEXP Lab 12 · RV32I 终端
+
+在 Nexys A7-100T 上运行的五级流水线 RISC-V 计算机。通过 USB 键盘输入命令，CPU 执行裸机 C 程序，结果显示在 VGA 屏幕上。仓库包含完整 RTL、字模、固件镜像、仿真模型和预编译位流。
+
+[上板位流](build/lab12_top.bit) · [Vivado 工程](lab12.xpr) · [命令实现](firmware/main.c) · [系统测试](sim/lab12_top_test.v)
+
+![640×480 VGA 输出仿真，展示 hello、time、fib 和 help](build/terminal.png)
+
+## 快速上板
+
+1. 将显示器接到 VGA 口，键盘接到 USB HOST 口，编程线接到 PROG/UART 口。
+2. 在 Vivado Hardware Manager 中依次选择 **Open Target → Auto Connect → Program Device**，加载 [lab12_top.bit](build/lab12_top.bit)。
+3. 将 SW0 拨到 1 再拨回 0。LED0 亮起后，等待屏幕出现 `> `，输入 `help` 并按 Enter。
+
+| 命令 | 结果 |
+| --- | --- |
+| `help` | 列出命令、参数和说明 |
+| `hello` | 输出 `Hello World!` |
+| `time` | 显示从最近一次复位起经过的整秒数 |
+| `fib 10` | 输出 `55`。采用 F(0) = 0 和 F(1) = 1，参数范围为 0–47 |
+| `fib 48` | 提示 `Usage: fib n (0..47)` |
+| 未知命令 | 输出 `Unknown Command` |
+
+每条命令最多 127 个字符。Backspace 可跨自动换行删除本次输入。Page Up 和 Page Down 每次翻动最多 29 行，屏幕之前还能保留 98 行历史。回看时光标隐藏，继续输入会返回原命令行。复位会清空历史。
+
+## 工程结构
+
+| 路径 | 职责 |
+| --- | --- |
+| [board](board/) · [lab12.xdc](lab12.xdc) | 板级顶层、时钟、复位和引脚约束 |
+| [rtl/cpu](rtl/cpu/) | RV32I 五级流水线、寄存器堆、前转和暂停 |
+| [rtl/soc](rtl/soc/) | 指令 ROM、数据 RAM、地址译码、计时器 |
+| [rtl/keyboard](rtl/keyboard/) | PS/2 帧接收、扫描码译码、字符队列 |
+| [rtl/vga](rtl/vga/) | 字符显存、字模、光标和 VGA 扫描时序 |
+| [firmware](firmware/) | 启动汇编、链接脚本、终端驱动、命令解析和初始化镜像 |
+| [sim](sim/) | PS/2 键盘模型和系统级自检 |
+| [build](build/) | 可直接上板的位流与 VGA 仿真截图 |
+
+## 从源码运行
+
+目标器件为 `xc7a100tcsg324-1`，使用 Vivado 2020.2。可直接打开 `lab12.xpr`，也可在已配置 Vivado 的终端中从仓库根目录运行以下命令。
+
+```sh
+vivado -mode batch -source run_simulation.tcl
+vivado -mode batch -source build_board.tcl
+```
+
+两个脚本均调用 [create_project.tcl](create_project.tcl) 加载源文件。工程文件缺失时会自动创建。仿真通过时打印 `PASS lab12_top_test`，布线、位流生成和时序检查通过后打印 `LAB12_BITSTREAM_PASS`，生成 `build/lab12_top.bit`。
+
+### 修改固件
+
+工程自带 [指令镜像](firmware/program.mem) 和 [数据镜像](firmware/data.mem)。修改 C 或汇编后，在 Linux 或 WSL 下使用 GNU Make、Python 3 和 RISC-V 裸机 GCC 重新生成两份镜像，再运行上述仿真与构建命令。
+
+```sh
+make -C firmware
+```
+
+默认工具前缀为 `riscv64-unknown-elf-`，编译目标为 RV32I / ILP32。使用另一种工具前缀时可运行 `make -C firmware CROSS=riscv32-unknown-elf-`。
+
+## 软硬件接口
+
+100 MHz 板载时钟四分频后经 BUFG 驱动整个系统。CPU 在下降沿推进流水线，存储器和外设在上升沿采样。键盘字符进入 FIFO 后，软件依次查询、读取、确认出队，再把字符和颜色属性写入显存。
+
+| 字节地址 | 用途 |
+| --- | --- |
+| `0x00000000` | 16 KiB 指令 ROM，复位入口 |
+| `0x00100000` | 16 KiB 数据 RAM，存放常量、变量和栈 |
+| `0x00200000` | 32 KiB 字符显存，每格 16 位，低字节为 ASCII，高字节为显示样式 |
+| `0x00208000` | 当前显示的第一行，范围为 0–126 |
+| `0x00208004` | 位 15 使能显示，位 14 隐藏光标，位 13–7 和 6–0 指定物理行与列 |
+| `0x00300000`、`0x00300004`、`0x00300008` | 键盘就绪、队首数据和出队确认 |
+| `0x00400000` | 32 位运行秒数 |
+
+显存每行跨距为 128 格。物理行 0–126 构成环形缓冲区，物理行 127 保存标题。VGA 每次显示 29 行正文，回看时只移动显示起点。具体实现见 [终端驱动](firmware/terminal.c) 和 [VGA 显存控制器](rtl/vga/vga_mmio.v)。
+
+## 验证范围
+
+系统测试通过 PS/2 输入帧执行命令，检查显存内容和整帧 VGA 像素顺序，覆盖退格、连续命令、参数边界、历史覆盖、翻页后恢复输入与复位。仿真缩短了计时周期，实板每 2500 万个时钟计一秒。
