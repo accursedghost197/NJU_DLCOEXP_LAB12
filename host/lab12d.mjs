@@ -1,4 +1,5 @@
-// Run with Node.js 20+. No external packages or administrator rights needed.
+// Run with Node.js 22.2+. No external packages or administrator rights needed.
+import { filesystem, share, CD, FETCH } from './files.mjs'
 import dgram from 'node:dgram'
 import { randomInt } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
@@ -32,7 +33,7 @@ export function decode(b) {
 
 // Single direct peer. HELLO retries are idempotent, older sessions cannot
 // revive jobs. A request number identifies exactly one request body.
-export function service() {
+export function service(files) {
   let session = 0, helloTime = 0
   const replies = new Map(), hellos = new Set()
   const stats = { calls: 0, duplicates: 0, rejected: 0 }
@@ -52,6 +53,7 @@ export function service() {
       if (hellos.size > 64) hellos.delete(hellos.values().next().value)
       helloTime = Date.now()
       session = randomInt(1, 0x100000000)
+      files?.cancel()
       replies.clear()
       ++stats.calls
       return encode(HELLO, session, m.id, undefined, 2)
@@ -72,10 +74,17 @@ export function service() {
         break
       case CANCEL:
         if (m.data.length !== 4) return reject()
-        // M2 operations complete synchronously. Suppress late retries.
+        files?.cancel()
         replies.set(m.data.readUInt32BE(), { request: Buffer.alloc(0) })
         break
-      default: flags = 6; data = Buffer.from('Unsupported')
+      default:
+        if (files && m.type>=CD && m.type<=FETCH) {
+          try { data = files.dispatch(m.type,m.data) }
+          catch (err) {
+            flags = 6
+            data = Buffer.from(err.reason || (err.code==='EEXIST' ? 'EXISTS':'IO ERROR'))
+          }
+        } else { flags = 6; data = Buffer.from('Unsupported') }
     }
     const reply = encode(m.type, session, m.id, data, flags)
     ++stats.calls
@@ -86,8 +95,8 @@ export function service() {
   return { handle, stats }
 }
 
-export function listen(loopback = false) {
-  const server = service()
+export function listen(loopback = false, files = loopback ? null : filesystem()) {
+  const server = service(files)
   const socket = dgram.createSocket('udp4')
   const address = loopback ? '127.0.0.1' : host
   socket.on('message', (b, peer) => {
@@ -95,12 +104,17 @@ export function listen(loopback = false) {
     const reply = server.handle(b)
     if (reply) socket.send(reply, peer.port, peer.address)
   })
+  if (files) {
+    const timer = setInterval(files.expire,1000).unref()
+    socket.once('close', () => { clearInterval(timer); files.cancel() })
+  }
   socket.bind(CONTROL, address)
   return { socket, stats: server.stats }
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const { socket, stats } = listen()
+  console.log('Shared directory:', share)
   socket.on('listening', () => console.log(`lab12d listening on ${host}:${CONTROL} for ${board}`))
   socket.on('error', e => {
     console.error(e.message, 'Check the wired IPv4 address and UDP port.')
