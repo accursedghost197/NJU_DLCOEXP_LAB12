@@ -47,26 +47,44 @@ static int word(char c) {
            (c >= 'A' && c <= 'Z') || c == '_';
 }
 
+int copy_range(const char *text, unsigned lo, unsigned hi) {
+    if (hi-lo>=CLIP_SIZE) return 0;
+    for (unsigned i=lo;i<hi;++i) clipboard[i-lo]=text[i];
+    clipboard[hi-lo]=0;
+    return 1;
+}
+
+enum action edit_range(char *text, unsigned *len, unsigned lo, unsigned hi,
+                       const char *insert, unsigned capacity, unsigned *cursor) {
+    unsigned n=0, tail=*len-hi;
+    while (insert[n]) ++n;
+    if (lo+n+tail>capacity) return TOO_LONG;
+    if (lo+n>hi) {
+        for (unsigned i=tail;i;--i) text[lo+n+i-1]=text[hi+i-1];
+    } else if (lo+n<hi) {
+        for (unsigned i=0;i<tail;++i) text[lo+n+i]=text[hi+i];
+    }
+    for (unsigned i=0;i<n;++i) text[lo+i]=insert[i];
+    *len=lo+n+tail;
+    text[*len]=0;
+    *cursor=lo+n;
+    return REDRAW;
+}
+
 static enum action replace(unsigned lo, unsigned hi, const char *s) {
-    unsigned n = 0, tail = edit.len - hi;
+    unsigned n=0;
     char clean[LINE_SIZE];
     for (; *s; ++s) {
-        char c = *s;
-        if (c == '\r' || c == '\n') c = ' ';
-        if (c < ' ' || c > '~') continue;
-        if (lo + n + tail >= LINE_SIZE-1) return TOO_LONG;
-        clean[n++] = c;
+        char c=*s;
+        if (c=='\r' || c=='\n') c=' ';
+        if (c<' ' || c>'~') continue;
+        if (n==LINE_SIZE-1) return TOO_LONG;
+        clean[n++]=c;
     }
-    if (lo+n > hi) {
-        for (unsigned i = tail; i; --i) edit.text[lo+n+i-1] = edit.text[hi+i-1];
-    } else if (lo+n < hi) {
-        for (unsigned i = 0; i < tail; ++i) edit.text[lo+n+i] = edit.text[hi+i];
-    }
-    for (unsigned i = 0; i < n; ++i) edit.text[lo+i] = clean[i];
-    edit.len = lo+n+tail;
-    edit.text[edit.len] = 0;
-    edit.anchor = edit.pos = lo+n;
-    return REDRAW;
+    clean[n]=0;
+    enum action result=edit_range(edit.text,&edit.len,lo,hi,clean,LINE_SIZE-1,&edit.pos);
+    if (result==REDRAW) edit.anchor=edit.pos;
+    return result;
 }
 
 enum action editor_key(unsigned event) {
@@ -79,8 +97,7 @@ enum action editor_key(unsigned event) {
         case 'x':
         case 'c':
             if (lo == hi) return (k|32)=='c' ? INTERRUPT : UNCHANGED;
-            for (unsigned i=lo; i<hi; ++i) clipboard[i-lo] = edit.text[i];
-            clipboard[hi-lo] = 0;
+            copy_range(edit.text,lo,hi);
             return (k|32)=='x' ? replace(lo,hi,"") : UNCHANGED;
         case 'v': return clipboard[0] ? replace(lo,hi,clipboard) : UNCHANGED;
         default: return UNCHANGED;

@@ -25,6 +25,10 @@ static const byte local[] = {2,18,0,0,0,2}, broadcast[] = {255,255,255,255,255,2
 static const byte ips[] = {192,168,77,2,192,168,77,1};
 static byte peer[6], frame[14+20+8+24+1200];
 static char payload[128];
+unsigned char net_data[1201];
+unsigned net_length;
+static int file_result;
+enum { FILE_RPC=16 };
 static unsigned known, reply_arp, session, id, pending, sent, retries, since;
 static unsigned media_seen;
 static unsigned task, bytes, malformed, stale, was_up, next_hello;
@@ -75,7 +79,7 @@ static void arp(int answer) {
 }
 static void transmit(void) {
     byte *ip=frame+14, *udp=ip+20, *h=udp+8;
-    unsigned n=pending==ECHO ? bytes : pending==CANCEL ? 4:0;
+    unsigned n=pending>=FILE_RPC ? net_length : pending==ECHO ? bytes : pending==CANCEL ? 4:0;
     unsigned ulen=n+32;
     ethernet(peer,0x800);
     write16(ip,0x4500); write16(ip+2,20+ulen);
@@ -90,7 +94,7 @@ static void transmit(void) {
     write16(h+6,1); write32(h+8,session); write32(h+12,id);
     write32(h+16,1); write16(h+20,n); write16(h+22,0);
     if (pending==CANCEL) write32(h+24,id-1);
-    else copy(h+24,(const byte *)payload,n);
+    else copy(h+24,pending>=FILE_RPC ? net_data:(const byte *)payload,n);
     unsigned c=checksum(udp,ulen,pseudo(ulen));
     write16(udp+6,c ? c:65535);
     send_frame(34+ulen);
@@ -102,6 +106,14 @@ static void request(unsigned kind) {
     sent=retries=0;
 }
 static void finish(const char *s) {
+    if (task>=FILE_RPC) {
+        unsigned i=0;
+        while (s[i] && i<1200) { net_data[i]=(byte)s[i]; ++i; }
+        net_data[i]=0;
+        file_result=-1;
+        task=pending=0;
+        return;
+    }
     message=s;
     report=task;
     task=pending=0;
@@ -152,6 +164,15 @@ static void receive(unsigned n) {
     unsigned sid=read32(h+8);
     if (!pending || !sent || read32(h+12)!=id || h[5]!=pending ||
         !sid || (pending!=HELLO && sid!=session)) { ++stale; return; }
+    if (pending>=FILE_RPC) {
+        net_length=n-66;
+        copy(net_data,h+24,net_length);
+        net_data[net_length]=0;
+        file_result=(h[7]&4) ? -1:1;
+        pending=task=0;
+        return;
+    }
+    if (pending==CANCEL && !task) { pending=0; return; }
     if (h[7]&4) { finish("Host error"); session=0; return; }
     if (pending==HELLO) {
         pending=0;
@@ -187,7 +208,8 @@ void net_poll(void) {
     if (reply_arp) { reply_arp=0; arp(1); return; }
     if (!pending && !session && (int32_t)(now-next_hello)>=0) request(HELLO);
     if (!pending) return;
-    if (sent && now-since<200) return;
+    // Windows may need to inspect attributes on several path components.
+    if (sent && now-since<(pending>=FILE_RPC ? 1500u:200u)) return;
     if (sent && retries==3) {
         if (pending==ECHO) result(0);
         else if (task) finish("Timeout");
@@ -213,7 +235,23 @@ static void stat(const char *name,unsigned n) {
     term_print(name,RESULT);
     term_unsigned(n);
 }
+int net_file_request(unsigned type, unsigned len) {
+    if (task || message || type<FILE_RPC || len>1200) return 0;
+    file_result=0;
+    if ((STATUS&3)!=3) return 0;
+    net_length=len;
+    task=type;
+    request(session ? type:HELLO);
+    return 1;
+}
+int net_file_result(void) { return file_result; }
+void net_file_abort(void) {
+    task=pending=0;
+    file_result=0;
+    if (session) request(CANCEL);
+}
 int net_cancel(void) {
+    if (task>=FILE_RPC) { net_file_abort(); file_result=-1; net_data[0]=0; return 1; }
     if (!task) return 0;
     if (session && pending!=CANCEL) { task=CANCEL; request(CANCEL); }
     else finish("Cancelled");

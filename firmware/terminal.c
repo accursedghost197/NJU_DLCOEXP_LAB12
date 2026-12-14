@@ -237,3 +237,20 @@ int term_navigate(unsigned event) {
     cursor(focus.row,focus.col);
     return 1;
 }
+
+// Park the 29 visible document rows in the unused columns of the
+// 128-cell stride. This preserves every history row without a RAM copy.
+void term_overlay(int open) {
+    VGA_CURSOR=0;
+    for (unsigned r=0; r<ROWS; ++r) {
+        unsigned a=r<<6;
+        unsigned b=(r<<7)+35;
+        for (unsigned i=0;i<35;++i) {
+            unsigned slot=b+i+(i>=29 ? 35:0);
+            if (open) TEXT_WORDS[slot]=TEXT_WORDS[a+i];
+            else TEXT_WORDS[a+i]=TEXT_WORDS[slot];
+        }
+    }
+    if (open) VGA_FIRST_ROW=0;
+    else { term_notice(""); edit_cursor(); }
+}

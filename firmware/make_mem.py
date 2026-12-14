@@ -5,7 +5,8 @@ import sys
 
 source, target = map(Path, sys.argv[1:])
 data = source.read_bytes()
-if len(data) > 16384 or len(data) % 4:
-    raise ValueError(f"{source} must be word-aligned and fit in a 16 KiB bank")
-words = struct.iter_unpack("<I", data.ljust(16384, b"\0"))
+capacity = 32768 if target.name == "program.mem" else 16384
+if len(data) > capacity or len(data) % 4:
+    raise ValueError(f"{source} must be word-aligned and fit in the target bank")
+words = struct.iter_unpack("<I", data.ljust(capacity, b"\0"))
 target.write_text("".join(f"{word:08x}\n" for (word,) in words), encoding="ascii")

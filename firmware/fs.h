@@ -1,0 +1,6 @@
+#ifndef LAB12_FS_H
+#define LAB12_FS_H
+int fs_command(const char *cmd,const char *path);
+int fs_key(unsigned event);
+void fs_poll(void);
+#endif

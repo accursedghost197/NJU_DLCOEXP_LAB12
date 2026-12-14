@@ -6,7 +6,7 @@
 
 ![640×480 VGA 输出仿真，展示 hello、time、fib 和 help](build/terminal.png)
 
-当前扩展实现 [路线图](docs/network-roadmap.md) 的 M1 和 M2。终端可离线工作。使用网络时请按 [直连与实板验收](docs/m1-m2.md) 配置专用网口，并在笔记本运行 `node host/lab12d.mjs`。
+当前扩展实现 [路线图](docs/network-roadmap.md) 的 M1、M2 和 [M3 虚拟文件系统](docs/m3.md)。终端可离线工作。使用网络时请按 [直连与实板验收](docs/m1-m2.md) 配置专用网口，并在笔记本使用 Node.js 22.2 或更新版本运行 `node host/lab12d.mjs`。共享根目录为工程旁边的 `../lab12-share/`。
 
 ## 快速上板
 
@@ -24,6 +24,9 @@
 | `keys` | 查看编辑、选择、复制与翻页快捷键 |
 | `net status`、`net connect`、`net probe` | 查看链路和计数器、重新握手、查询主机服务 |
 | `net echo hello`、`net test 1000`、`net cancel` | 回显文本、批量测量、取消任务 |
+| `pwd`、`ls [path]`、`cd [path]` | 查看当前目录、列目录、切换目录 |
+| `mkdir notes/demo`、`cat notes/demo.txt` | 新建目录、分页查看文本 |
+| `edit notes/demo.txt` | 打开或新建 2 KiB 以内的 ASCII 文件，Ctrl+S 保存，Esc 退出 |
 | 未知命令 | 输出 `Unknown Command` |
 
 每条命令最多 127 个字符。Backspace 可跨自动换行删除本次输入。Page Up 和 Page Down 每次翻动最多 29 行，屏幕之前还能保留 98 行历史。回看时光标隐藏，继续输入会返回原命令行。复位会清空历史。
@@ -72,7 +75,7 @@ make -C firmware
 
 | 字节地址 | 用途 |
 | --- | --- |
-| `0x00000000` | 16 KiB 指令 ROM，复位入口 |
+| `0x00000000` | 32 KiB 指令 ROM，复位入口 |
 | `0x00100000` | 16 KiB 数据 RAM，存放常量、变量和栈 |
 | `0x00200000` | 32 KiB 字符显存，每格 16 位，低字节为 ASCII，高字节为显示样式 |
 | `0x00208000` | 当前显示的第一行，范围为 0–126 |
@@ -86,5 +89,7 @@ make -C firmware
 显存每行跨距为 128 格。物理行 0–126 构成环形缓冲区，物理行 127 保存标题。VGA 每次显示 29 行正文，回看时只移动显示起点。具体实现见 [终端驱动](firmware/terminal.c) 和 [VGA 显存控制器](rtl/vga/vga_mmio.v)。
 
 ## 验证范围
+
+详见 [M3 文件系统操作和测试](docs/m3.md) 与 [M1/M2 网络验收记录](docs/m1-m2.md)。
 
 系统测试通过 PS/2 输入帧执行命令，检查显存内容和整帧 VGA 像素顺序，覆盖退格、连续命令、参数边界、历史覆盖、翻页后恢复输入、复位、选区剪贴与网络收发。仿真缩短了计时周期，实板每 2500 万个时钟计一秒。

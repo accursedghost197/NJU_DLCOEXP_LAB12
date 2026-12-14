@@ -1,4 +1,5 @@
 #include "editor.h"
+#include "fs.h"
 #include "net.h"
 #include "terminal.h"
 
@@ -54,7 +55,9 @@ static void execute(char *line) {
                 "  time     Show uptime in seconds",
                 "  fib N    Print Fibonacci number N (0..47)",
                 "  net      status | echo TEXT | test [N] | connect | probe | cancel",
-                "  keys     Editing and scrollback shortcuts"
+                "  keys     Editing and scrollback shortcuts",
+                "  pwd      ls [path] | cd path | cat file | mkdir path",
+                "  edit     edit file   Ctrl+S save   Esc close"
             };
             for (unsigned i = 0; i < sizeof lines / sizeof lines[0]; ++i) {
                 if (i) term_newline();
@@ -69,6 +72,8 @@ static void execute(char *line) {
         term_print("PgUp/PgDn: scroll  Ctrl+Shift+Up: browse  Esc: return", RESULT);
     } else if (equal(cmd, "net")) {
         net_command(arg);
+    } else if (fs_command(cmd,arg)) {
+        return;
     } else if (equal(cmd, "hello") && !*arg) {
         term_print("Hello World!", RESULT);
     } else if (equal(cmd, "time") && !*arg) {
@@ -85,7 +90,7 @@ static void execute(char *line) {
 }
 
 static void handle(unsigned event) {
-    if (term_navigate(event)) return;
+    if (fs_key(event) || term_navigate(event)) return;
     unsigned old = edit.len;
     int append = old==edit.pos && old==edit.anchor && !(event&CTRL) &&
                  (event&255)>=' ' && (event&255)<='~';
@@ -119,6 +124,7 @@ int main(void) {
         unsigned event;
         for (unsigned i=0; i<4 && key_poll(&event); ++i) handle(event);
         net_poll();
+        fs_poll();
         if (!term_paused() && net_ready()) {
             term_finish(0);
             net_print();

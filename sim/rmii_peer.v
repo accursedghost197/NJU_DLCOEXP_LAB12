@@ -132,6 +132,41 @@ module rmii_peer(
             inject(0);
         end
     endtask
+    // Re-encode both lengths and checksums when replying with a different
+    // payload. The peer checks the board request before changing any bytes.
+    task file_rpc;
+        input [7:0] kind;
+        input integer expected_size, response_size;
+        input [8*64-1:0] expected_body, response_body;
+        integer pseudo, j;
+        reg [15:0] cs;
+        begin
+            capture;
+            pseudo='hc0a8+'h4d01+'hc0a8+'h4d02+17+n-34;
+            if (check(14,34,0)!==0 || check(34,n,pseudo)!==0 ||
+                n!==66+expected_size || frame[47]!==kind || frame[53]!==42 ||
+                frame[49]!==1 || frame[63]!==expected_size)
+                $fatal(1,"bad file RPC header type %d, got %d len %d",kind,frame[47],n);
+            for (j=0;j<expected_size;j=j+1)
+                if (frame[66+j]!==expected_body[8*(expected_size-1-j)+:8])
+                    $fatal(1,"bad body type %d byte %d got %h",kind,j,frame[66+j]);
+            eth;
+            n=66+response_size;
+            frame[29]=1; frame[33]=2; frame[49]=2;
+            {frame[16],frame[17]}=n-14;
+            {frame[38],frame[39]}=n-34;
+            {frame[62],frame[63]}=response_size;
+            for (j=0;j<response_size;j=j+1)
+                frame[66+j]=response_body[8*(response_size-1-j)+:8];
+            frame[24]=0; frame[25]=0; frame[40]=0; frame[41]=0;
+            cs=check(14,34,0);
+            {frame[24],frame[25]}=cs;
+            pseudo='hc0a8+'h4d01+'hc0a8+'h4d02+17+n-34;
+            cs=check(34,n,pseudo);
+            {frame[40],frame[41]}=cs;
+            inject(0);
+        end
+    endtask
     task answer;
         input [7:0] kind;
         integer pseudo;

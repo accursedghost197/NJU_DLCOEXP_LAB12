@@ -13,4 +13,8 @@ extern char clipboard[CLIP_SIZE];
 enum action { UNCHANGED, REDRAW, SUBMIT, INTERRUPT, TOO_LONG };
 enum action editor_key(unsigned event);
 void editor_commit(void);
+// Shared by the shell line and the multi-line file editor.
+enum action edit_range(char *text, unsigned *len, unsigned lo, unsigned hi,
+                       const char *insert, unsigned capacity, unsigned *cursor);
+int copy_range(const char *text, unsigned lo, unsigned hi);
 #endif

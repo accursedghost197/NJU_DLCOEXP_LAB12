@@ -16,4 +16,5 @@ void term_prompt(void);
 void term_render(unsigned start);
 void term_finish(int keep);
 void term_notice(const char *s);
+void term_overlay(int open);
 #endif

@@ -8,7 +8,7 @@ module lab12_memory(
     output reg [31:0] instruction,
     output reg [31:0] ram_read
 );
-    (* rom_style = "block" *) reg [31:0] rom [0:4095];
+    (* rom_style = "block" *) reg [31:0] rom [0:8191];
     (* ram_style = "block" *) reg [31:0] ram [0:4095];
     initial $readmemh("program.mem", rom);
     initial $readmemh("data.mem", ram);
@@ -18,7 +18,7 @@ module lab12_memory(
     reg [2:0] read_op;
     integer i;
     always @(posedge clk) begin
-        instruction <= rom[pc[13:2]];
+        instruction <= rom[pc[14:2]];
         word <= ram[address[13:2]];
         for (i = 0; i < 4; i = i + 1)
             if (ram_write && lanes[i]) ram[address[13:2]][i*8 +: 8] <= aligned[i*8 +: 8];
