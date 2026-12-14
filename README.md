@@ -6,7 +6,9 @@
 
 ![640×480 VGA 输出仿真，展示 hello、time、fib 和 help](build/terminal.png)
 
-当前扩展实现 [路线图](docs/network-roadmap.md) 的 M1、M2 和 [M3 虚拟文件系统](docs/m3.md)。终端可离线工作。使用网络时请按 [直连与实板验收](docs/m1-m2.md) 配置专用网口，并在笔记本使用 Node.js 22.2 或更新版本运行 `node host/lab12d.mjs`。共享根目录为工程旁边的 `../lab12-share/`。
+当前扩展实现 [路线图](docs/network-roadmap.md) 的 M1、M2、[M3 虚拟文件系统](docs/m3.md) 和 [M4 图片、GIF 与视频播放](docs/m4.md)。终端可离线工作。使用网络时请按 [直连与实板验收](docs/m1-m2.md) 配置专用网口，并在笔记本使用 Node.js 22.2 或更新版本运行 `node host/lab12d.mjs`。共享根目录为工程旁边的 `../lab12-share/`。
+
+播放媒体需要笔记本上的 FFmpeg。可先运行 `node host/make_media.mjs` 生成测试素材，再在板端用 `view media/test.png` 和 `play media/clip.mp4` 验收。`bars` 可离线测试 VGA。
 
 ## 快速上板
 
@@ -27,6 +29,9 @@
 | `pwd`、`ls [path]`、`cd [path]` | 查看当前目录、列目录、切换目录 |
 | `mkdir notes/demo`、`cat notes/demo.txt` | 新建目录、分页查看文本 |
 | `edit notes/demo.txt` | 打开或新建 2 KiB 以内的 ASCII 文件，Ctrl+S 保存，Esc 退出 |
+| `bars`、`view media/test.png` | 查看本地彩条或共享目录中的图片 |
+| `play media/demo.gif`、`play 20 media/clip.mp4` | 播放 GIF 或短视频，空格暂停与继续，Esc 或 Ctrl+C 退出 |
+| `net stats` | 查看网络计数、换帧次数、丢帧数和平均帧率 |
 | 未知命令 | 输出 `Unknown Command` |
 
 每条命令最多 127 个字符。Backspace 可跨自动换行删除本次输入。Page Up 和 Page Down 每次翻动最多 29 行，屏幕之前还能保留 98 行历史。回看时光标隐藏，继续输入会返回原命令行。复位会清空历史。
@@ -41,9 +46,9 @@
 | [rtl/cpu](rtl/cpu/) | RV32I 五级流水线、寄存器堆、前转和暂停 |
 | [rtl/soc](rtl/soc/) | 指令 ROM、数据 RAM、地址译码、计时器 |
 | [rtl/keyboard](rtl/keyboard/) | PS/2 帧接收、扫描码译码、16 位事件队列 |
-| [rtl/vga](rtl/vga/) | 字符显存、字模、光标和 VGA 扫描时序 |
-| [rtl/net](rtl/net/) | PHY 管理、RMII MAC、双时钟收发缓冲 |
-| [host](host/) | 笔记本 UDP 服务和主机测试 |
+| [rtl/vga](rtl/vga/) | 字符显存、字模、光标、VGA 扫描时序和媒体双缓冲 |
+| [rtl/net](rtl/net/) | PHY 管理、RMII MAC、双时钟收发缓冲和媒体分片重组 |
+| [host](host/) | 笔记本 UDP 服务、FFmpeg 解码和主机测试 |
 | [firmware](firmware/) | 启动汇编、链接脚本、终端驱动、命令解析和初始化镜像 |
 | [sim](sim/) | PS/2 键盘、RMII 对端模型和系统级自检 |
 | [build](build/) | 可直接上板的位流与 VGA 仿真截图 |
@@ -84,12 +89,13 @@ make -C firmware
 | `0x0030000C` | 键盘事件丢弃计数 |
 | `0x00400000`、`0x00400004` | 32 位运行秒数和毫秒数 |
 | `0x00500000` | 网络状态与收发控制，详见 [寄存器表](docs/m1-m2.md) |
+| `0x00500024`–`0x00500038` | [媒体控制、收片位图和换帧统计](docs/m4.md) |
 | `0x00501000`、`0x00502000`、`0x00503000` | 控制接收、发送、媒体接收，各 2 KiB |
 
 显存每行跨距为 128 格。物理行 0–126 构成环形缓冲区，物理行 127 保存标题。VGA 每次显示 29 行正文，回看时只移动显示起点。具体实现见 [终端驱动](firmware/terminal.c) 和 [VGA 显存控制器](rtl/vga/vga_mmio.v)。
 
 ## 验证范围
 
-详见 [M3 文件系统操作和测试](docs/m3.md) 与 [M1/M2 网络验收记录](docs/m1-m2.md)。
+详见 [M4 测试记录及实板步骤](docs/m4.md)、[M3 文件系统操作和测试](docs/m3.md) 与 [M1/M2 网络验收记录](docs/m1-m2.md)。
 
 系统测试通过 PS/2 输入帧执行命令，检查显存内容和整帧 VGA 像素顺序，覆盖退格、连续命令、参数边界、历史覆盖、翻页后恢复输入、复位、选区剪贴与网络收发。仿真缩短了计时周期，实板每 2500 万个时钟计一秒。
