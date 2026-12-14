@@ -19,6 +19,7 @@ foreach item {program.mem data.mem} {
     lappend sources [file join $project_dir firmware $item]
 }
 set tests [glob [file join $project_dir sim *.v]]
+lappend tests [file join $project_dir sim boot_images.mem]
 foreach {fileset paths} [list sources_1 $sources sim_1 $tests constrs_1 [list [file join $project_dir lab12.xdc]]] {
     foreach path $paths {
         set path [file normalize $path]
@@ -28,6 +29,7 @@ foreach {fileset paths} [list sources_1 $sources sim_1 $tests constrs_1 [list [f
         }
     }
 }
+set_property used_in_synthesis false [get_files -of_objects [get_filesets sim_1] *boot_images.mem]
 foreach {fileset top} {sources_1 lab12_top sim_1 lab12_top_test} {
     set_property top $top [get_filesets $fileset]
     set_property top_auto_set false [get_filesets $fileset]

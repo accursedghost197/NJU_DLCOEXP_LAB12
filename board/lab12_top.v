@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
-module lab12_top #(parameter integer TIMER_HZ = 25000000)(
+module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
     input wire CLK100MHZ, PS2_CLK, PS2_DATA,
-    input wire [0:0] SW,
+    input wire [1:0] SW,
     output wire [0:0] LED,
     output wire [3:0] VGA_R, VGA_G, VGA_B,
     output wire VGA_HS, VGA_VS,
@@ -16,6 +16,8 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000)(
     (* ASYNC_REG = "TRUE" *) reg [2:0] reset_pipe = 3'b111;
     // The divider runs continuously. Synchronize both switch edges before driving BRAM controls.
     always @(posedge clk) reset_pipe <= {reset_pipe[1:0],SW[0]};
+    (* ASYNC_REG = "TRUE" *) reg [1:0] auto_pipe = 0;
+    always @(posedge clk) auto_pipe<={auto_pipe[0],SW[1]};
     wire reset = reset_pipe[2];
     assign LED[0] = !reset;
 
@@ -50,20 +52,32 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000)(
         .wdata(write_data),.rdata(net_read));
     wire [3:0] lanes;
     wire [31:0] aligned;
+    wire running, loading, cpu_reset, app_write, code_write, load, fetch_error, fetch_fault;
+    wire [15:0] text_bytes;
+    wire [31:0] boot_pc, loader_read, code_read;
+    app_loader #(.WATCHDOG(WATCHDOG)) loader(
+        .clk(clk),.reset(reset),.auto_switch(auto_pipe[1]),.store(store),.load(load),
+        .fetch_fault(fetch_fault),.address(address),.write_data(write_data),.memop(memop),
+        .running(running),.loading(loading),.text_bytes(text_bytes),.cpu_reset(cpu_reset),
+        .boot_pc(boot_pc),.read_data(loader_read));
     rv32ip #(.SYNC_MEMORY_RESET(1)) cpu(
-        .clock(clk), .reset(reset), .imemaddr(pc), .imemdataout(instruction), .imemclk(),
+        .clock(clk), .reset(cpu_reset), .boot_pc(boot_pc), .imem_fault(fetch_error),
+        .fetch_fault(fetch_fault),.dmemre(load), .imemaddr(pc), .imemdataout(instruction), .imemclk(),
         .dmemaddr(address), .dmemdataout(read_data), .dmemdatain(write_data),
         .dmemrdclk(), .dmemwrclk(), .dmemop(memop), .dmemwe(store), .dbgdata());
     // The pipeline advances on the falling edge. Both RAM and MMIO sample on the rising edge.
-    lab12_memory memory(.clk(clk), .pc(pc), .address(address), .aligned(aligned), .lanes(lanes),
+    lab12_memory memory(.clk(clk), .running(running), .app_write(app_write),
+        .code_write(code_write), .code_read(code_read), .text_bytes(text_bytes),
+        .fetch_error(fetch_error), .pc(pc), .address(address), .aligned(aligned), .lanes(lanes),
         .memop(memop), .ram_write(ram_write), .instruction(instruction), .ram_read(ram_read));
-    lab12_mmio bus(.clk(clk), .reset(reset), .store(store), .address(address),
+    lab12_mmio bus(.clk(clk), .reset(cpu_reset), .running(running),.loading(loading),
+        .app_write(app_write),.code_write(code_write),.loader_read(loader_read),.code_read(code_read), .store(store), .address(address),
         .ram_read(ram_read), .write_data(write_data), .aligned(aligned), .lanes(lanes),
         .seconds(seconds), .memop(memop), .key_ready(key_ready),
         .key_data(key_data),.key_drops(key_drops),.millis(millis),.screen_read(screen_read),
         .net_write(net_write),.net_read(net_read), .ram_write(ram_write), .screen_write(screen_write),
         .first_write(first_write), .cursor_write(cursor_write), .key_pop(key_pop), .cpu_read(read_data));
-    keyboard_mmio keyboard(.clk(clk), .reset(reset), .ps2_clk(PS2_CLK), .ps2_data(PS2_DATA),
+    keyboard_mmio keyboard(.clk(clk), .reset(reset || running), .ps2_clk(PS2_CLK), .ps2_data(PS2_DATA),
         .pop(key_pop), .ready(key_ready), .data(key_data),.drops(key_drops));
     timer_mmio #(.CLOCK_HZ(TIMER_HZ)) timer(.clk(clk), .reset(reset), .seconds(seconds),.millis(millis));
 

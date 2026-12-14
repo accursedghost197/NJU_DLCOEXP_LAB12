@@ -4,8 +4,10 @@ module lab12_memory(
     input wire [31:0] pc, address, aligned,
     input wire [3:0] lanes,
     input wire [2:0] memop,
-    input wire ram_write,
-    output reg [31:0] instruction,
+    input wire ram_write, running, app_write, code_write,
+    input wire [15:0] text_bytes,
+    output wire [31:0] instruction, code_read,
+    output reg fetch_error,
     output reg [31:0] ram_read
 );
     (* rom_style = "block" *) reg [31:0] rom [0:8191];
@@ -13,13 +15,28 @@ module lab12_memory(
     initial $readmemh("program.mem", rom);
     initial $readmemh("data.mem", ram);
 
-    reg [31:0] word;
+    (* ram_style = "block" *) reg [31:0] app_code[0:8191], app_data[0:8191];
+    reg [31:0] rom_q, code_q, readback_q, app_q, ram_q;
+    reg fetch_app, select_app;
+    assign instruction=fetch_error ? 0 : fetch_app ? code_q:rom_q;
+    assign code_read=readback_q;
+    wire [31:0] word=select_app ? app_q:ram_q;
     reg [1:0] offset;
     reg [2:0] read_op;
     integer i;
     always @(posedge clk) begin
-        instruction <= rom[pc[14:2]];
-        word <= ram[address[13:2]];
+        fetch_app<=running;
+        fetch_error<=pc[1:0]!=0 || (running ?
+            (pc[31:16]!=16'h0001 || pc[15:0]>=text_bytes) : |pc[31:15]);
+        rom_q<=rom[pc[14:2]];
+        code_q<=app_code[pc[14:2]];
+        if (code_write) app_code[address[14:2]]<=aligned;
+        readback_q<=app_code[address[14:2]];
+        select_app<=address[31:15]==(32'h110000>>15);
+        ram_q<=ram[address[13:2]];
+        app_q<=app_data[address[14:2]];
+        for (i=0;i<4;i=i+1)
+            if (app_write && lanes[i]) app_data[address[14:2]][i*8 +: 8]<=aligned[i*8 +: 8];
         for (i = 0; i < 4; i = i + 1)
             if (ram_write && lanes[i]) ram[address[13:2]][i*8 +: 8] <= aligned[i*8 +: 8];
         offset <= address[1:0];

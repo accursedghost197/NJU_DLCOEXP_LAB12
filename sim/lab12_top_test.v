@@ -1,6 +1,7 @@
 `timescale 1ns/1ps
-module lab12_top_test;
-    reg clk100 = 0, sw = 1;
+module lab12_top_test #(parameter BOOT_ONLY=0);
+    reg clk100 = 0;
+    reg [1:0] sw = 1;
     always #5 clk100 = ~clk100;
     tri1 mdio;
     wire ps2_clk, ps2_data, led, hs, vs;
@@ -17,7 +18,8 @@ module lab12_top_test;
         .LED(led), .VGA_R(r), .VGA_G(g), .VGA_B(b), .VGA_HS(hs), .VGA_VS(vs));
 
     // Keep simulated network timeouts longer than a 16-packet RMII burst.
-    defparam dut.timer.MS=5000;
+    defparam dut.timer.MS=BOOT_ONLY ? 200 : 5000;
+    defparam dut.loader.WATCHDOG=8000;
     // Independent passive receiver never acknowledges its first ARP. It
     // must retain that slot across later traffic and still admit media.
     net_mmio stalled(.vsync(vs),.clk(dut.clk),.reset(dut.reset),.eth_clk(dut.eth_clk),
@@ -193,8 +195,141 @@ module lab12_top_test;
         end
     endtask
 
+    task boot_reset;
+        input auto_en;
+        begin
+            peer.online=0;
+            sw={auto_en,1'b1};
+            repeat (15) @(posedge dut.clk);
+            sw={auto_en,1'b0};
+            wait(dut.screen.cursor==0);
+            prompt_line=0;
+            await_prompt;
+            peer.online=1;
+            peer.arp_reply;
+            peer.answer(1);
+            if (!auto_en) repeat (3500) @(posedge dut.clk);
+        end
+    endtask
+    task after_app;
+        input integer lines,why;
+        begin
+            wait(dut.running);
+            wait(!dut.cpu_reset && dut.pc==32'h10000);
+            $display("M6 PC=%h start at %t",dut.pc,$time);
+            wait(!dut.running);
+            if (dut.loader.reason!==why || dut.loader.valid || dut.loader.automatic_boot)
+                $fatal(1,"bad app return reason %d",dut.loader.reason);
+            peer.online=0;
+            wait(dut.screen.cursor==0);
+            prompt_line=lines;
+            await_prompt;
+            $display("M6 ROM return reason=%d PC=%h",why,dut.pc);
+        end
+    endtask
+    task start_boot;
+        input integer slot;
+        begin
+            peer.file_rpc(68,4,4,"demo",32'd901);
+            peer.app_manifest(slot,65,32'd901,4);
+            peer.app_parts(slot,0);
+        end
+    endtask
+    reg saw_stack=0;
+    always @(posedge dut.clk) if (dut.running && !dut.cpu_reset) begin
+        if (dut.cpu.myregfile.regs[2]==32'h118000) saw_stack<=1;
+        if (dut.ram_write || dut.screen_write || dut.net_write || dut.code_write ||
+            dut.first_write || dut.cursor_write || dut.key_pop)
+            $fatal(1,"app modified resident state");
+    end
+    task boot_tests;
+        begin
+            boot_reset(0);
+            type_text("build demo"); enter(0);
+            peer.file_rpc(64,4,4,"demo",32'd900);
+            peer.app_manifest(0,65,32'd900,4);
+            prompt_line=prompt_line+1; await_prompt;
+            expect_text(prompt_line-1,1,2,"Built  image ");
+            type_text("load demo"); enter(0);
+            peer.app_manifest(0,66,"demo",4);
+            peer.app_parts(0,1);
+            prompt_line=prompt_line+1; await_prompt;
+            expect_text(prompt_line-1,1,3,"Image offset or CRC error");
+            if (dut.loader.valid || dut.loading) $fatal(1,"corrupt image admitted");
+            $display("PASS M6 rejected corrupt app after BRAM readback");
+            type_text("load demo"); enter(0);
+            peer.app_manifest(0,66,"demo",4);
+            peer.app_parts(0,0);
+            prompt_line=prompt_line+1; await_prompt;
+            expect_text(prompt_line-1,1,2,"Loaded, CRC OK");
+            peer.online=0;
+            wait(!dut.link);
+            command("run ok","Load this target first",3);
+            type_text("run demo"); keys.kbd_sendcode('h5a);
+            after_app(2,1);
+            if (!saw_stack || dut.loader.exit_code!==0) $fatal(1,"application stack/exit");
+            expect_text(0,1,2,"fib(12) = 144");
+            expect_text(1,1,2,"Exit 0");
+            command("hello","Hello World!",2);
+            $display("PASS M6 unplugged run demo, independent stack and ROM recovery");
+
+            boot_reset(1);
+            start_boot(0);
+            after_app(2,1);
+            expect_text(0,1,2,"fib(12) = 144");
+            $display("PASS M6 SW1 automatic boot once");
+            boot_reset(0);
+            type_text("netboot ok"); enter(0);
+            peer.file_rpc(68,2,4,"ok",32'd902);
+            peer.app_manifest(1,65,32'd902,4);
+            peer.app_parts(1,0);
+            after_app(2,1);
+            expect_text(0,1,2,"OK");
+            expect_text(1,1,2,"Exit 7");
+            boot_reset(0);
+            type_text("netboot loop"); enter(0);
+            peer.file_rpc(68,4,4,"loop",32'd903);
+            peer.app_manifest(2,65,32'd903,4);
+            peer.app_parts(2,0);
+            after_app(1,2);
+            expect_text(0,1,3,"App watchdog");
+            boot_reset(1);
+            start_boot(3);
+            after_app(1,3);
+            expect_text(0,1,3,"App fetch fault");
+            boot_reset(1);
+            start_boot(4);
+            after_app(1,4);
+            expect_text(0,1,3,"App memory fault");
+            command("fib 10","55",2);
+            $display("PASS M6 OK, watchdog, instruction and data isolation");
+            boot_reset(0);
+            type_text("load demo"); enter(0);
+            peer.app_manifest(0,66,"demo",4);
+            peer.capture;
+            if (peer.frame[47]!==67) $fatal(1,"no chunk request");
+            peer.online=0;
+            prompt_line=prompt_line+1; await_prompt;
+            expect_text(prompt_line-1,1,3,"Link down");
+            command("run demo","Load this target first",3);
+            $display("PASS M6 link loss during download invalidates the image");
+            if (BOOT_ONLY) begin
+                // The link comes up but no host responds to the ARP probes.
+                sw=3; repeat (15) @(posedge dut.clk); sw=2;
+                wait(dut.screen.cursor==0);
+                peer.online=1;
+                prompt_line=1;
+                await_prompt;
+                expect_text(0,1,3,"Boot timeout");
+                command("fib 10","55",2);
+                $display("PASS M6 unattended boot timeout leaves ROM usable");
+            end
+        end
+    endtask
+
     integer i;
     initial begin
+        if (!BOOT_ONLY) begin
         #400 sw = 0;
         await_prompt;
         expect_text(127,1,4,"terminal ");
@@ -207,12 +342,12 @@ module lab12_top_test;
         expect_text(0,3,0,"hello"); expect_text(1,1,2,"Hello World!");
         test_time;
         command("fib 10","55",2);
-        type_text("help"); enter(13);
-        expect_text((prompt_line-13)%127,1,2,"Available commands:");
-        expect_text((prompt_line-12)%127,1,2,"  help     Show this command list");
-        expect_text((prompt_line-11)%127,1,2,"  hello    Print a greeting");
-        expect_text((prompt_line-10)%127,1,2,"  time     Show uptime in seconds");
-        expect_text((prompt_line-9)%127,1,2,"  fib N    Print Fibonacci number N (0..47)");
+        type_text("help"); enter(15);
+        expect_text((prompt_line-15)%127,1,2,"Available commands:");
+        expect_text((prompt_line-14)%127,1,2,"  help     Show this command list");
+        expect_text((prompt_line-13)%127,1,2,"  hello    Print a greeting");
+        expect_text((prompt_line-12)%127,1,2,"  time     Show uptime in seconds");
+        expect_text((prompt_line-11)%127,1,2,"  fib N    Print Fibonacci number N (0..47)");
         capture_frame;
         command("help extra","Usage: help",3);
         $display("PASS keyboard editing, hello, time, fib 10, VGA frame and glyph");
@@ -451,9 +586,11 @@ module lab12_top_test;
         repeat (6000) @(posedge dut.clk);
         command("fib 10","55",2);
         $display("PASS PHY, bad FCS, ARP, L12N HELLO and ECHO over RMII, link loss");
+        end
+        boot_tests;
         $display("PASS lab12_top_test: timer, boundary arguments, unknown command, wrap, scroll and warm reset");
         $finish;
     end
-    initial #420000000 $fatal(1,"timeout pc=%h cursor=%h line=%0d first=%0d",
+    initial #480000000 $fatal(1,"timeout pc=%h cursor=%h line=%0d first=%0d",
                              dut.pc, dut.screen.cursor, prompt_line, dut.screen.first_row);
 endmodule

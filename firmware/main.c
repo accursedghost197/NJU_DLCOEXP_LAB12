@@ -1,4 +1,5 @@
 #include "ask.h"
+#include "boot.h"
 #include "editor.h"
 #include "fs.h"
 #include "media.h"
@@ -63,7 +64,9 @@ static void execute(char *line) {
                 "  view     view image.png    bars: VGA test pattern",
                 "  play     play [10|20|30] file.gif|mp4   Space pause   Esc exit",
                 "  ask      Ask Codex in English   Ctrl+C cancel   Space more",
-                "  askfile  Review FILE before sending   asksave NAME.txt"
+                "  askfile  Review FILE before sending   asksave NAME.txt",
+                "  build    build NAME | load NAME | run NAME | netboot NAME",
+                "           Targets: demo, ok, loop    Esc cancels transfers"
             };
             for (unsigned i = 0; i < sizeof lines / sizeof lines[0]; ++i) {
                 if (i) term_newline();
@@ -91,7 +94,7 @@ static void execute(char *line) {
     } else if (equal(cmd, "fib")) {
         fib(arg);
     } else {
-        if (ask_command(cmd,arg)) return;
+        if (boot_command(cmd,arg) || ask_command(cmd,arg)) return;
         if (ask_busy() && !equal(cmd,"pwd")) term_print("Busy",ERROR_TEXT);
         else if (media_command(cmd,arg) || fs_command(cmd,arg)) return;
         else term_print("Unknown Command", ERROR_TEXT);
@@ -100,7 +103,7 @@ static void execute(char *line) {
 }
 
 static void handle(unsigned event) {
-    if (media_key(event) || fs_key(event) || term_navigate(event) || ask_key(event)) return;
+    if (boot_key(event) || media_key(event) || fs_key(event) || term_navigate(event) || ask_key(event)) return;
     unsigned old = edit.len;
     int append = old==edit.pos && old==edit.anchor && !(event&CTRL) &&
                  (event&255)>=' ' && (event&255)<='~';
@@ -129,6 +132,7 @@ static void handle(unsigned event) {
 
 int main(void) {
     terminal_init();
+    boot_init();
     term_prompt();
     for (;;) {
         unsigned event;
@@ -137,6 +141,7 @@ int main(void) {
         fs_poll();
         media_poll();
         ask_poll();
+        boot_poll();
         if (!term_paused() && net_ready()) {
             term_finish(0);
             net_print();

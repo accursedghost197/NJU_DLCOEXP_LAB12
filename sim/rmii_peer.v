@@ -132,6 +132,14 @@ module rmii_peer(
             inject(0);
         end
     endtask
+    reg [7:0] app_image[0:5119];
+    initial $readmemh("boot_images.mem",app_image);
+    integer app_source;
+    reg corrupt_image;
+    function [31:0] field;
+        input integer at;
+        begin field={app_image[at],app_image[at+1],app_image[at+2],app_image[at+3]}; end
+    endfunction
     // Re-encode both lengths and checksums when replying with a different
     // payload. The peer checks the board request before changing any bytes.
     task file_rpc;
@@ -157,7 +165,10 @@ module rmii_peer(
             {frame[38],frame[39]}=n-34;
             {frame[62],frame[63]}=response_size;
             for (j=0;j<response_size;j=j+1)
-                frame[66+j]=response_body[8*(response_size-1-j)+:8];
+                if (kind==67 && j>=12)
+                    frame[66+j]=app_image[app_source+j-12]^(corrupt_image && j==12);
+                else if (kind==67) frame[66+j]=expected_body[8*(11-j)+:8];
+                else frame[66+j]=response_body[8*(response_size-1-j)+:8];
             frame[24]=0; frame[25]=0; frame[40]=0; frame[41]=0;
             cs=check(14,34,0);
             {frame[24],frame[25]}=cs;
@@ -165,6 +176,33 @@ module rmii_peer(
             cs=check(34,n,pseudo);
             {frame[40],frame[41]}=cs;
             inject(0);
+        end
+    endtask
+    task app_manifest;
+        input integer slot, kind;
+        input [8*8-1:0] expected;
+        input integer length;
+        reg [351:0] header;
+        integer j;
+        begin
+            for(j=0;j<44;j=j+1) header[8*(43-j)+:8]=app_image[slot*1024+j];
+            file_rpc(kind,length,44,expected,header);
+        end
+    endtask
+    task app_parts;
+        input integer slot;
+        input damage;
+        integer base, words;
+        begin
+            base=slot*1024;
+            app_source=base+44;
+            corrupt_image=damage;
+            words=field(base+16);
+            file_rpc(67,12,12+words,{field(base+8),32'd0,32'd0},0);
+            if (!damage) begin
+                app_source=app_source+words;
+                file_rpc(67,12,12+field(base+20),{field(base+8),32'd1,32'd0},0);
+            end
         end
     endtask
     // Start with the addresses from the most recent control reply.

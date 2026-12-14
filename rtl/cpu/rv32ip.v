@@ -5,6 +5,9 @@ module rv32ip #(
 ) (
     input         clock,
     input         reset,
+    input  [31:0] boot_pc,
+    input         imem_fault,
+    output        fetch_fault, dmemre,
     output [31:0] imemaddr,
     input  [31:0] imemdataout,
     output        imemclk,
@@ -26,6 +29,7 @@ module rv32ip #(
 
     // IF/ID
     reg [31:0] instr, id_pc;
+    reg id_fault;
     wire [4:0] id_rs1 = instr[19:15];
     wire [4:0] id_rs2 = instr[24:20];
     wire [31:0] id_a, id_b, id_imm;
@@ -52,6 +56,7 @@ module rv32ip #(
     assign dmemaddr = mem_result;
     assign dmemdatain = mem_store_data;
     assign dmemop = mem_op;
+    assign dmemre = mem_load && !reset;
     assign dmemwe = mem_store && !reset;
 
     // MEM/WB
@@ -98,13 +103,17 @@ module rv32ip #(
         endcase
     end
     wire redirect = ex_jump || branch_taken;
+    // Speculative fetch beyond a taken branch is discarded, not a fault.
+    assign fetch_fault = id_fault && !redirect && !load_stall && !reset;
     wire [31:0] target = ex_jalr ? (ex_a + ex_imm) & 32'hfffffffe : ex_pc + ex_imm;
 
     always @(negedge clock or posedge reset) begin
         if (reset) begin
+            id_fault <= 0;
             id_pc <= 0;
             instr <= 0;
         end else if (!load_stall) begin
+            id_fault <= imem_fault && !redirect;
             id_pc <= redirect ? 32'b0 : pc;
             instr <= redirect ? 32'b0 : imemdataout;
         end
@@ -167,7 +176,7 @@ module rv32ip #(
         if (SYNC_MEMORY_RESET) begin : sync_memory_reset
             always @(negedge clock) begin
                 if (reset) begin
-                    pc <= 0;
+                    pc <= boot_pc;
                     mem_store <= 0;
                 end else begin
                     if (!load_stall) pc <= redirect ? target : pc + 32'd4;
@@ -177,7 +186,7 @@ module rv32ip #(
         end else begin : async_memory_reset
             always @(negedge clock or posedge reset) begin
                 if (reset) begin
-                    pc <= 0;
+                    pc <= boot_pc;
                     mem_store <= 0;
                 end else begin
                     if (!load_stall) pc <= redirect ? target : pc + 32'd4;

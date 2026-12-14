@@ -1,6 +1,8 @@
 `timescale 1ns/1ps
 module lab12_mmio(
-    input wire clk, reset, store,
+    input wire clk, reset, store, running, loading,
+    input wire [31:0] loader_read, code_read,
+    output wire app_write, code_write,
     input wire [31:0] address, write_data, ram_read, seconds,
     input wire [2:0] memop,
     input wire key_ready,
@@ -22,7 +24,11 @@ module lab12_mmio(
         endcase
     end
     wire ram_select = address[31:14] == (32'h00100000 >> 14);
-    wire writing = store && !reset;
+    wire writing = store && !reset && !running;
+    wire app_select=(running || loading) && address[31:15]==(32'h110000>>15);
+    wire code_select=loading && address[31:15]==(32'h610000>>15) && !address[1:0];
+    assign app_write = store && !reset && app_select;
+    assign code_write = writing && memop==2 && code_select;
     wire word_write = writing && memop == 3'b010;
     assign ram_write = writing && ram_select;
     assign screen_write = writing && address[31:15] == (32'h00200000 >> 15);
@@ -31,14 +37,17 @@ module lab12_mmio(
     assign key_pop = word_write && address == 32'h00300008;
 
     // Match the synchronous RAM read latency used by the CPU's MEM stage.
-    reg selected_ram, selected_screen, selected_net;
+    reg selected_ram, selected_screen, selected_net, selected_loader, selected_code;
     assign net_write=writing && address[31:16]==16'h0050;
     reg [31:0] peripheral_data;
     always @(posedge clk) begin
-        selected_ram <= ram_select;
-        selected_screen <= address[31:15]==(32'h00200000 >> 15);
-        selected_net <= address[31:16]==16'h0050;
-        case (address)
+        selected_ram <= (ram_select && !running) || app_select;
+        selected_screen <= !running && address[31:15]==(32'h00200000 >> 15);
+        selected_net <= !running && address[31:16]==16'h0050;
+        selected_loader <= !running && address[31:16]==16'h0060;
+        selected_code <= code_select;
+        if (running) peripheral_data<=0;
+        else case (address)
             32'h00300000: peripheral_data <= {31'b0, key_ready};
             32'h00300004: peripheral_data <= {16'b0, key_data};
             32'h0030000c: peripheral_data <= key_drops;
@@ -48,5 +57,6 @@ module lab12_mmio(
         endcase
     end
     assign cpu_read = selected_ram ? ram_read : selected_screen ? screen_read :
-                      selected_net ? net_read : peripheral_data;
+                      selected_net ? net_read : selected_loader ? loader_read :
+                      selected_code ? code_read : peripheral_data;
 endmodule
