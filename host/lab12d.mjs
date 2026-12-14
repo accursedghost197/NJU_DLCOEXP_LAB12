@@ -37,8 +37,8 @@ export function decode(b) {
 // Single direct peer. HELLO retries are idempotent, older sessions cannot
 // revive jobs. A request number identifies exactly one request body.
 export function service(files,media,qa,apps) {
-  let session = 0, helloTime = 0, latest = 0
-  const replies = new Map(), hellos = new Set()
+  let session = 0, latest = 0
+  const replies = new Map(), offers = new Map()
   const stats = { calls: 0, duplicates: 0, rejected: 0 }
   function reject() { ++stats.rejected }
   function handle(b) {
@@ -46,38 +46,47 @@ export function service(files,media,qa,apps) {
     if (!m || m.flags !== 1 || !m.id) return reject()
     if (m.type === HELLO) {
       if (m.session || m.data.length) return reject()
-      if (hellos.has(m.id) && Date.now() - helloTime < 1500) {
-        if (m.id !== [...hellos].at(-1)) return reject()
+      // An unsolicited or delayed HELLO cannot tear down a live transfer.
+      // Keep retries stable until the board echoes the new nonce.
+      const now=performance.now()
+      const pending=offers.get(m.id)
+      if (pending && now<pending.until) {
         ++stats.duplicates
-        return encode(HELLO, session, m.id, undefined, 2)
+        return encode(HELLO,pending.sid,m.id,undefined,2)
       }
-      hellos.delete(m.id)
-      hellos.add(m.id)
-      if (hellos.size > 64) hellos.delete(hellos.values().next().value)
-      helloTime = Date.now()
-      session = randomInt(1, 0x100000000)
+      let sid
+      do { sid=randomInt(1,0x100000000) }
+      while (sid===session || [...offers.values()].some(o=>o.sid===sid))
+      offers.delete(m.id)
+      offers.set(m.id,{sid,until:now+3000})
+      if (offers.size>16) offers.delete(offers.keys().next().value)
+      ++stats.calls
+      return encode(HELLO,sid,m.id,undefined,2)
+    }
+    if (!m.session) return reject()
+    if (m.session!==session) {
+      // RC1 sends STATUS. An older board can confirm with its first RPC.
+      const offer=offers.get(m.id===1 ? 0xffffffff : m.id-1)
+      if (!offer || offer.sid!==m.session || performance.now()>=offer.until) return reject()
+      session=m.session
+      offers.clear()
       files?.cancel()
       media?.cancel()
       qa?.reset()
       apps?.cancel()
       latest=0
       replies.clear()
-      ++stats.calls
-      return encode(HELLO, session, m.id, undefined, 2)
     }
-    if (!session || m.session !== session) return reject()
     const cached = replies.get(m.id)
     if (cached) {
       if (!cached.request.equals(b)) return reject()
       ++stats.duplicates
       return cached.reply
     }
-    // Even after the response cache rolls over, a delayed ASK or CANCEL
-    // must not create another paid request or abort a newer job.
+    // One in-flight RPC. Compare all uncached IDs in serial-number order.
+    if (latest && ((m.id-latest)|0)<=0) return reject()
     const application=m.type>=BUILD && m.type<=BOOT
     const question=m.type>=ASK && m.type<=SAVE
-    if (!latest || ((m.id-latest)|0)>0) latest=m.id
-    else if (application || question || m.type===CANCEL) return reject()
     let data, flags = 2
     switch (m.type) {
       case ECHO: data = m.data; break
@@ -86,7 +95,7 @@ export function service(files,media,qa,apps) {
         data = Buffer.from('online')
         break
       case CANCEL:
-        if (m.data.length !== 4) return reject()
+        if (m.data.length !== 4 || m.data.readUInt32BE()!==(m.id===1 ? 0xffffffff : m.id-1)) return reject()
         qa?.cancel()
         apps?.cancel()
         files?.cancel()
@@ -115,6 +124,7 @@ export function service(files,media,qa,apps) {
         } else { flags = 6; data = Buffer.from('Unsupported') }
     }
     const reply = encode(m.type, session, m.id, data, flags)
+    latest=m.id
     ++stats.calls
     replies.set(m.id, { request: Buffer.from(b), reply })
     while (replies.size > 128) replies.delete(replies.keys().next().value)

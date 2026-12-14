@@ -116,5 +116,18 @@ int main(void) {
     response[0]=0;
     boot_init();
     assert(!strcmp(response,"OK\nExit -1\n"));
+    session=42;
+    assert(boot_command("netboot","demo"));
+    put(0,7); reply(4);
+    net_data[0]=0; reply(1);
+    MILLIS+=19000; boot_poll();
+    assert(state==REQUEST && kind==CHECK);
+    header(); reply(44);
+    assert(kind==CHUNK && deadline==MILLIS+10000);
+    MILLIS+=9999; boot_poll(); assert(state==REQUEST);
+    ++MILLIS; boot_poll(); assert(!state && !MODE);
+    assert(boot_command("netboot","demo"));
+    MILLIS+=25000; boot_poll();
+    assert(!state && strstr(response,"timeout"));
     puts("PASS M6 manifest bounds, CRC32, offsets, readback, cancel, timeouts, offline run and signed exit");
 }

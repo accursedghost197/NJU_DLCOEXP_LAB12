@@ -108,9 +108,10 @@ export function pixelPacket(session,id,part,pixels) {
   return b
 }
 
-function response(status,delay=0,skipped=0) {
+function response(status,delay=0,skipped=0,scheduled=false) {
   const reply=Buffer.alloc(8)
   reply[0]=status
+  if (scheduled) reply[1]=1
   reply.writeUInt16BE(Math.max(0,Math.min(200,Math.floor(delay))),2)
   reply.writeUInt32BE(skipped,4)
   return reply
@@ -118,7 +119,7 @@ function response(status,delay=0,skipped=0) {
 
 // A READY grants exactly one back buffer. Timers own no frame after cancel.
 // A missing-parts bitmap can re-request a still without decoding it again.
-export function player(files,send) {
+export function player(files,send,{decode=decodeMedia,clock=()=>performance.now()}={}) {
   let current
   function cancel() {
     if (!current) return
@@ -148,14 +149,14 @@ export function player(files,send) {
       cancel()
       if (![0,10,20,30].includes(b[0])) fail('BAD FPS')
       const file=files.mediaPath(b.subarray(1))
-      const decoder=decodeMedia(file,b[0])
+      const decoder=decode(file,b[0])
       const token=randomInt(1,0x80000000)
-      current={session,token,decoder,still:!b[0],last:performance.now(),until:0,skipped:0}
+      current={session,token,decoder,still:!b[0],last:clock(),until:0,skipped:0}
       const out=Buffer.alloc(4)
       out.writeUInt32BE(token)
       return out
     }
-    const s=current, now=performance.now()
+    const s=current, now=clock()
     if (!s || session!==s.session || b.length<4 || b.readUInt32BE()!==s.token) fail('STALE STREAM')
     s.last=now
     if (s.decoder.error) {
@@ -164,6 +165,7 @@ export function player(files,send) {
       fail(why)
     }
     if (type===HOLD && b.length===5) {
+      s.stalled=undefined
       if (b[4] && s.paused===undefined) s.paused=now
       if (!b[4] && s.paused!==undefined) {
         if (s.origin!==undefined) s.origin+=now-s.paused
@@ -181,21 +183,34 @@ export function player(files,send) {
     }
     if (id!==(s.id===undefined ? s.token:(s.id+1)>>>0) || mask!==65535) fail('STALE FRAME')
     const d=s.decoder
-    if (!d.queue.length && !d.eof) return response(WAIT,3)
     if (s.origin===undefined && d.queue.length) s.origin=now-d.queue[0].pts
-    const elapsed=now-s.origin
+    const elapsed=s.origin===undefined ? 0:now-s.origin
+    function waitForDecoder() {
+      s.stalled ??= now
+      if (now-s.stalled>=10000) {
+        cancel()
+        fail('DECODE TIMEOUT')
+      }
+      return response(WAIT,3)
+    }
+    function scheduled(delay) {
+      s.stalled=undefined
+      return response(WAIT,delay,0,true)
+    }
     if (!d.queue.length) {
-      if (elapsed<s.until) return response(WAIT,s.until-elapsed)
+      if (elapsed<s.until) return scheduled(s.until-elapsed)
+      if (!d.eof) return waitForDecoder()
       cancel()
       return response(END)
     }
-    if (d.queue[0].pts>elapsed+0.5) return response(WAIT,d.queue[0].pts-elapsed)
+    if (d.queue[0].pts>elapsed+0.5) return scheduled(d.queue[0].pts-elapsed)
     while (d.queue.length>1 && d.queue[1].pts<=elapsed) { d.shift(); ++s.skipped }
     // A long stall can outlast the FIFO. Keep its last frame until the
     // decoder tells us whether a more recent frame (or EOF) follows.
     const first=d.queue[0]
     if (!s.still && !d.eof && d.queue.length===1 && first.pts+first.duration<=elapsed)
-      return response(WAIT,2)
+      return waitForDecoder()
+    s.stalled=undefined
     const skipped=s.skipped
     s.skipped=0
     const frame=d.shift()
@@ -205,5 +220,5 @@ export function player(files,send) {
     burst(s,id,mask,frame.pixels)
     return response(SENT,0,skipped)
   }
-  return {dispatch,cancel,expire(){if (current && performance.now()-current.last>10000) cancel()}}
+  return {dispatch,cancel,expire(){if (current && clock()-current.last>10000) cancel()}}
 }

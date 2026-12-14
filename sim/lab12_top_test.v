@@ -208,6 +208,7 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
             peer.online=1;
             peer.arp_reply;
             peer.answer(1);
+            peer.answer(3);
             if (!auto_en) repeat (3500) @(posedge dut.clk);
         end
     endtask
@@ -439,6 +440,7 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         peer.supported=1;
         peer.arp_reply;
         peer.answer(1);
+        peer.answer(3);
         repeat (6000) @(posedge dut.clk);
         if (dut.network.errors!==1) $fatal(1,"MAC bad frame counter");
         type_text("net echo test"); enter(1);
@@ -464,7 +466,8 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         peer.media(0);
         repeat (1500) @(posedge dut.clk);
         if (dut.network.errors!==2 || dut.network.media_ready) $fatal(1,"media guard");
-        if (stalled.drops!==2 || !stalled.ready || stalled.rx_length!==60 ||
+        // HELLO, challenge confirmation (STATUS) and ECHO all hit a full slot.
+        if (stalled.drops!==3 || !stalled.ready || stalled.rx_length!==60 ||
             stalled.rx_ram[13]!==6 || !stalled.media_ready)
             $fatal(1,"busy RX slot overwritten or media not independent");
         type_text("net status"); enter(3);
@@ -533,7 +536,10 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         verify_media(37);
         if (dut.network.frames.shown!==1 || dut.network.frames.rejected!==2)
             $fatal(1,"unexpected image counters");
-        keys.kbd_sendcode('h76);
+        fork
+            keys.kbd_sendcode('h76);
+            peer.answer(4);
+        join
         wait(dut.mode==0);
         await_prompt;
         expect_text(prompt_line-1,3,0,"view x");
@@ -586,6 +592,19 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         repeat (6000) @(posedge dut.clk);
         command("fib 10","55",2);
         $display("PASS PHY, bad FCS, ARP, L12N HELLO and ECHO over RMII, link loss");
+        keys.kbd_sendcode('h12); keys.kbd_sendcode('h14);
+        keys.kbd_sendcode('he0); keys.kbd_sendcode('hf0);
+        keys.ps2_data=0; #1000 keys.ps2_clk=0;
+        #1000 keys.ps2_clk=1; keys.ps2_data=1;
+        #3000000;
+        keys.ps2_clk=0; #1000 keys.ps2_clk=1; // spurious clock while idle
+        repeat (3) keys.kbd_sendcode('h1c);
+        keys.kbd_sendframe('h1c,0,1,0);
+        keys.kbd_sendframe('h1c,0,0,1);
+        repeat (6000) @(posedge dut.clk);
+        expect_text(prompt_line%127,3,0,"aaa");
+        if (dut.screen.cursor[6:0]!=6) $fatal(1,"PS/2 recovery cursor");
+        $display("PASS PS/2 partial frame, modifiers, idle clock, bad parity and stop");
         end
         boot_tests;
         $display("PASS lab12_top_test: timer, boundary arguments, unknown command, wrap, scroll and warm reset");

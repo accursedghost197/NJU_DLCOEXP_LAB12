@@ -18,6 +18,7 @@ enum { START=32, READY=33, HOLD=34, SENT=1, END_STREAM=2 };
 enum { OFF, BARS, STILL, VIDEO };
 static unsigned mode, waiting, token, frame, due, heartbeat, sent_at;
 static unsigned skipped, lost, retries, started, elapsed, pause_time;
+static unsigned progress;
 static int receiving, paused, host_paused, requested_pause, timed;
 
 static int same(const char *a,const char *b) {
@@ -88,6 +89,7 @@ int media_key(unsigned event) {
         else {
             unsigned duration=now-pause_time;
             if (timed) started+=duration;
+            progress+=duration;
             due+=duration;
             sent_at+=duration;
         }
@@ -110,6 +112,7 @@ static void pull(unsigned missing) {
 }
 static void arm(unsigned now) {
     ARM=frame;
+    progress=now;
     due=now;
     retries=receiving=0;
 }
@@ -134,12 +137,18 @@ static void response(unsigned now) {
         if (net_length!=8) { stop("Bad media reply"); return; }
         if (net_data[0]==END_STREAM) { stop(""); return; }
         if (net_data[0]==SENT) {
+            progress=now;
             skipped+=get32(net_data+4);
             if (!timed) { timed=1; started=paused ? pause_time:now; }
             sent_at=paused ? pause_time:now;
             receiving=1;
+        } else if (!net_data[0]) {
+            // WAIT byte 1 distinguishes scheduled GIF holds from decoder stalls.
+            if (net_data[1]==1) progress=paused ? pause_time:now;
+            unsigned delay=(net_data[2]<<8)|net_data[3];
+            due=(paused ? pause_time:now)+(delay>200 ? 200:delay);
         } else {
-            due=now+((net_data[2]<<8)|net_data[3]);
+            stop("Bad media reply");
         }
     }
 }
@@ -165,6 +174,7 @@ void media_poll(void) {
         return;
     }
     if (!receiving) {
+        if (now-progress>=15000) { stop("Decode timeout"); return; }
         if ((int32_t)(now-due)>=0) pull(65535);
         return;
     }

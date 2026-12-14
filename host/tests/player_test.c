@@ -100,5 +100,20 @@ int main(void) {
     launch("play","movie.gif",20);
     LINK_STATUS=0; media_poll();
     assert(!mode && !CONTROL && !strcmp(notice,"Link down"));
+    LINK_STATUS=3; MILLIS=0xfffff000;
+    launch("play","movie.gif",20);
+    STATE=65536; media_poll(); STATE=0;
+    for (int i=0;i<100;++i) {
+        media_poll(); assert(waiting==READY);
+        result=1; net_length=8; put32(net_data,0x000100c8); media_poll();
+        MILLIS+=200;
+    }
+    assert(mode==VIDEO);
+    media_key(' '); media_poll(); reply(0);
+    MILLIS+=20000;
+    media_key(' '); media_poll(); reply(0);
+    media_poll(); assert(waiting==READY);
+    reply(0); MILLIS+=15000; media_poll();
+    assert(!mode && !CONTROL && !strcmp(notice,"Decode timeout"));
     puts("PASS media client: pause, resume, timeout, vblank ACK, EOF, missing mask, heartbeat, Ctrl+C and disconnect");
 }

@@ -30,6 +30,7 @@ unsigned net_length;
 static int file_result;
 enum { FILE_RPC=16 };
 static unsigned known, reply_arp, session, id, pending, sent, retries, since;
+static unsigned candidate, cancel_id;
 static unsigned media_seen;
 static unsigned task, bytes, malformed, stale, was_up, next_hello;
 static unsigned target, requested, done, first_ok, retried, minimum, maximum, total;
@@ -91,9 +92,9 @@ static void transmit(void) {
     write16(udp+4,ulen); write16(udp+6,0);
     write32(h,0x4c31324e);
     h[4]=1; h[5]=pending;
-    write16(h+6,1); write32(h+8,session); write32(h+12,id);
+    write16(h+6,1); write32(h+8,candidate ? candidate:session); write32(h+12,id);
     write32(h+16,1); write16(h+20,n); write16(h+22,0);
-    if (pending==CANCEL) write32(h+24,id-1);
+    if (pending==CANCEL) write32(h+24,cancel_id);
     else copy(h+24,pending>=FILE_RPC ? net_data:(const byte *)payload,n);
     unsigned c=checksum(udp,ulen,pseudo(ulen));
     write16(udp+6,c ? c:65535);
@@ -101,6 +102,7 @@ static void transmit(void) {
 }
 
 static void request(unsigned kind) {
+    if (kind==CANCEL) cancel_id=id;
     if (!++id) ++id;
     pending=kind;
     sent=retries=0;
@@ -164,7 +166,7 @@ static void receive(unsigned n) {
     }
     unsigned sid=read32(h+8);
     if (!pending || !sent || read32(h+12)!=id || h[5]!=pending ||
-        !sid || (pending!=HELLO && sid!=session)) { ++stale; return; }
+        !sid || (pending!=HELLO && sid!=(candidate ? candidate:session))) { ++stale; return; }
     if (pending>=FILE_RPC) {
         net_length=n-66;
         copy(net_data,h+24,net_length);
@@ -174,9 +176,14 @@ static void receive(unsigned n) {
         return;
     }
     if (pending==CANCEL && !task) { pending=0; return; }
-    if (h[7]&4) { finish("Host error"); session=0; return; }
+    if (h[7]&4) { finish("Host error"); candidate=session=0; return; }
     if (pending==HELLO) {
+        // Echo the host's challenge before publishing the new session.
+        candidate=sid;
+        request(STATUS_REQ);
+    } else if (candidate) {
         pending=0;
+        candidate=0;
         session=sid;
         if (task==HELLO) finish("Connected");
         else if (task) request(task==TEST ? ECHO:task);
@@ -199,7 +206,7 @@ void net_poll(void) {
     if ((status&3)!=3) {
         if (status&READY) RX_POP=1;
         if (task) finish("Link down");
-        was_up=known=reply_arp=session=pending=0;
+        was_up=known=reply_arp=session=candidate=pending=0;
         return;
     }
     if (!was_up) { was_up=1; if (!id) id=now<<12; next_hello=now; }
@@ -215,7 +222,7 @@ void net_poll(void) {
         if (pending==ECHO) result(0);
         else if (task) finish("Timeout");
         else pending=0;
-        if (!pending) { session=known=0; next_hello=now+1000; }
+        if (!pending) { session=candidate=known=0; next_hello=now+1000; }
         return;
     }
     if (sent) {
@@ -237,7 +244,7 @@ static void stat(const char *name,unsigned n) {
     term_unsigned(n);
 }
 int net_file_request(unsigned type, unsigned len) {
-    if (task || message || type<FILE_RPC || len>1200) return 0;
+    if (net_busy() || type<FILE_RPC || len>1200) return 0;
     file_result=0;
     if ((STATUS&3)!=3) return 0;
     net_length=len;
@@ -248,15 +255,17 @@ int net_file_request(unsigned type, unsigned len) {
 unsigned net_session(void) { return session; }
 int net_file_result(void) { return file_result; }
 void net_file_abort(void) {
-    task=pending=0;
+    if (pending==CANCEL) return;
+    task=pending=candidate=0;
     file_result=0;
     if (session) request(CANCEL);
 }
 int net_cancel(void) {
+    if (pending==CANCEL) return 1;
     if (task>=FILE_RPC) { net_file_abort(); file_result=-1; net_data[0]=0; return 1; }
     if (!task) return 0;
-    if (session && pending!=CANCEL) { task=CANCEL; request(CANCEL); }
-    else finish("Cancelled");
+    if (session) { task=CANCEL; request(CANCEL); }
+    else { candidate=0; finish("Cancelled"); }
     return 1;
 }
 void net_command(const char *arg) {
@@ -269,7 +278,7 @@ void net_command(const char *arg) {
         term_newline();
         stat("RX drops ",DROPS); stat("  stale ",stale); stat("  keys lost ",KEY_DROPS);
         term_newline(); stat("Media ",media_seen);
-        if (task) term_print("  busy",RESULT);
+        if (net_busy()) term_print("  busy",RESULT);
         return;
     }
     if (is(arg,"cancel")) {
@@ -277,7 +286,7 @@ void net_command(const char *arg) {
         term_print(ok ? "Cancelling":"Idle",RESULT);
         return;
     }
-    if (task || message) { term_print("Busy",ERROR_TEXT); return; }
+    if (net_busy()) { term_print("Busy",ERROR_TEXT); return; }
     if ((status&3)!=3) {
         term_print(status&LINK ? "unsupported link":"Link down",ERROR_TEXT);
         return;
@@ -310,7 +319,7 @@ void net_command(const char *arg) {
     request(session ? (task==TEST ? ECHO:task) : HELLO);
     term_print("Pending (Ctrl+C cancels)",RESULT);
 }
-int net_busy(void) { return task || message; }
+int net_busy(void) { return task || message || candidate || pending==CANCEL; }
 int net_ready(void) { return message!=0; }
 void net_print(void) {
     term_print(message,RESULT);

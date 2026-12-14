@@ -47,6 +47,8 @@ int main(void) {
     net_poll();
     assert(TX[47]==HELLO);
     reply(42); deliver();
+    assert(!net_session() && net_busy() && TX[47]==STATUS_REQ);
+    reply(42); deliver();
     assert(session==42);
     net_command("test 1000");
     net_poll();
@@ -85,6 +87,22 @@ int main(void) {
     assert(!net_ready() && pending==CANCEL);
     reply(91); deliver();
     assert(!strcmp(message,"Cancelled")); net_print();
+    id=0xfffffffe;
+    assert(net_file_request(48,1)); net_poll();
+    net_file_abort();
+    assert(net_busy() && !net_file_request(17,1));
+    net_command("connect");
+    assert(net_cancel()); net_poll();
+    assert(TX[47]==CANCEL && read32(TX+66)==0xffffffff && id==1);
+    MILLIS+=200; net_poll(); // drop first CANCEL
+    assert(TX[47]==CANCEL && retries==1 && id==1);
+    reply(91); deliver();
+    assert(!net_busy() && net_file_request(17,1)); net_poll();
+    assert(TX[47]==17);
+    net_file_abort(); net_poll();
+    for (unsigned i=0;i<4;i++) { MILLIS+=200; net_poll(); }
+    assert(!net_busy() && !session);
+    session=91; known=1;
     net_command("echo x"); net_poll(); STATUS=0; net_poll();
     assert(!session && !pending && !strcmp(message,"Link down"));
     puts("PASS firmware ARP, HELLO, 1000 echoes, checksums, retry, cancel, link loss");

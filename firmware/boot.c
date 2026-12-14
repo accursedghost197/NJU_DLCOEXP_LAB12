@@ -18,6 +18,7 @@
 
 enum { BUILD=64, CHECK, MANIFEST, CHUNK, BOOT };
 enum { IDLE, WAIT_LINK, POLLING, REQUEST };
+enum { BUILD_MS=25000, LOAD_MS=10000 };
 static unsigned state, operation, pending, deadline, next_poll, ticket;
 static unsigned size[2], sum[2], version, section, offset;
 static char target[32];
@@ -71,7 +72,7 @@ static int begin(void) {
     unsigned n=0;
     while (target[n]) { net_data[n]=target[n]; ++n; }
     if (!net_file_request(operation,n)) return 0;
-    deadline=MILLIS+(operation==BUILD ? 25000:10000);
+    deadline=MILLIS+(operation==MANIFEST ? LOAD_MS:BUILD_MS);
     term_notice(operation==MANIFEST ? "Loading... Esc cancels":"Building... Esc cancels");
     pending=operation;
     state=REQUEST;
@@ -140,6 +141,8 @@ void boot_poll(void) {
     } else if (!manifest()) report("Bad RV32I image",1);
     else if (operation==BUILD) report("Built",0);
     else {
+        // BOOT may have spent most of its first deadline compiling in WSL.
+        if (operation==BOOT) deadline=now+LOAD_MS;
         COMMAND(1);
         TEXT_SIZE=size[0];
         for (unsigned i=0;i<8192;++i) DATA[i]=0;

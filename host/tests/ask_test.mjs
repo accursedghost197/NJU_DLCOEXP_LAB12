@@ -117,6 +117,7 @@ async function udp(files) {
   await rpc(ASK,'reset')
   sid=0
   await rpc(HELLO)
+  await rpc(STATUS)
   assert.ok(jobs[3].cancelled)
   await rpc(SAVE,'fib.txt','No answer')
   console.log('PASS UDP replay, busy, pagination, save, snapshot consent, cancel, late reply, offline files and reset')
