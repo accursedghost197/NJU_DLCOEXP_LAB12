@@ -4,8 +4,9 @@ void net_command(const char *arg);
 int net_cancel(void);
 void net_poll(void);
 int net_ready(void);
+int net_busy(void);
 void net_print(void);
-// Single in-flight file RPC. Buffer holds request, then the matching reply.
+// Single in-flight control RPC. Buffer holds request, then the matching reply.
 extern unsigned char net_data[1201];
 extern unsigned net_length;
 int net_file_request(unsigned type, unsigned len);

@@ -1,3 +1,4 @@
+#include "ask.h"
 #include "editor.h"
 #include "fs.h"
 #include "media.h"
@@ -60,7 +61,9 @@ static void execute(char *line) {
                 "  pwd      ls [path] | cd path | cat file | mkdir path",
                 "  edit     edit file   Ctrl+S save   Esc close",
                 "  view     view image.png    bars: VGA test pattern",
-                "  play     play [10|20|30] file.gif|mp4   Space pause   Esc exit"
+                "  play     play [10|20|30] file.gif|mp4   Space pause   Esc exit",
+                "  ask      Ask Codex in English   Ctrl+C cancel   Space more",
+                "  askfile  Review FILE before sending   asksave NAME.txt"
             };
             for (unsigned i = 0; i < sizeof lines / sizeof lines[0]; ++i) {
                 if (i) term_newline();
@@ -74,10 +77,10 @@ static void execute(char *line) {
         term_newline();
         term_print("PgUp/PgDn: scroll  Ctrl+Shift+Up: browse  Esc: return", RESULT);
     } else if (equal(cmd, "net")) {
-        net_command(arg);
+        if (ask_busy() && equal(arg,"cancel")) ask_cancel();
+        else if (ask_busy() && !equal(arg,"status") && !equal(arg,"stats")) term_print("Busy",ERROR_TEXT);
+        else net_command(arg);
         if (equal(arg,"stats")) media_stats();
-    } else if (media_command(cmd,arg) || fs_command(cmd,arg)) {
-        return;
     } else if (equal(cmd, "hello") && !*arg) {
         term_print("Hello World!", RESULT);
     } else if (equal(cmd, "time") && !*arg) {
@@ -88,13 +91,16 @@ static void execute(char *line) {
     } else if (equal(cmd, "fib")) {
         fib(arg);
     } else {
-        term_print("Unknown Command", ERROR_TEXT);
+        if (ask_command(cmd,arg)) return;
+        if (ask_busy() && !equal(cmd,"pwd")) term_print("Busy",ERROR_TEXT);
+        else if (media_command(cmd,arg) || fs_command(cmd,arg)) return;
+        else term_print("Unknown Command", ERROR_TEXT);
     }
     term_newline();
 }
 
 static void handle(unsigned event) {
-    if (media_key(event) || fs_key(event) || term_navigate(event)) return;
+    if (media_key(event) || fs_key(event) || term_navigate(event) || ask_key(event)) return;
     unsigned old = edit.len;
     int append = old==edit.pos && old==edit.anchor && !(event&CTRL) &&
                  (event&255)>=' ' && (event&255)<='~';
@@ -130,6 +136,7 @@ int main(void) {
         net_poll();
         fs_poll();
         media_poll();
+        ask_poll();
         if (!term_paused() && net_ready()) {
             term_finish(0);
             net_print();

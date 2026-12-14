@@ -24,7 +24,8 @@ int net_file_request(unsigned type,unsigned len) {
 int net_file_result(void) { return result; }
 void net_file_abort(void) { ++cancelled; }
 int fs_busy(void) { return 0; }
-unsigned fs_media_path(const char *s) {
+unsigned fs_request_path(const char *s,unsigned start) {
+    assert(start==1);
     strcpy((char *)net_data+1,s);
     return 1+strlen(s);
 }

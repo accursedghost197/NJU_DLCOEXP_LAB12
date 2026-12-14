@@ -54,8 +54,8 @@ static unsigned add_path(unsigned start) {
     return start;
 }
 int fs_busy(void) { return waiting || editing || paused; }
-unsigned fs_media_path(const char *arg) {
-    return *arg && make_path(arg) ? add_path(1):0;
+unsigned fs_request_path(const char *arg,unsigned start) {
+    return *arg && make_path(arg) ? add_path(start):0;
 }
 static void output(const char *s,int error) {
     term_finish(0);

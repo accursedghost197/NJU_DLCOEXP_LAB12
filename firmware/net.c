@@ -110,6 +110,7 @@ static void finish(const char *s) {
         unsigned i=0;
         while (s[i] && i<1200) { net_data[i]=(byte)s[i]; ++i; }
         net_data[i]=0;
+        net_length=i;
         file_result=-1;
         task=pending=0;
         return;
@@ -209,7 +210,7 @@ void net_poll(void) {
     if (!pending) return;
     // READY and HOLD are memory-only control messages.
     // Windows may need to inspect attributes on several path components.
-    if (sent && now-since<(pending>32 ? 120u : pending>=FILE_RPC ? 1500u:200u)) return;
+    if (sent && now-since<((pending==33 || pending==34) ? 120u : pending>=FILE_RPC ? 1500u:200u)) return;
     if (sent && retries==3) {
         if (pending==ECHO) result(0);
         else if (task) finish("Timeout");
@@ -309,6 +310,7 @@ void net_command(const char *arg) {
     request(session ? (task==TEST ? ECHO:task) : HELLO);
     term_print("Pending (Ctrl+C cancels)",RESULT);
 }
+int net_busy(void) { return task || message; }
 int net_ready(void) { return message!=0; }
 void net_print(void) {
     term_print(message,RESULT);

@@ -58,7 +58,7 @@ int media_command(const char *cmd,const char *arg) {
         }
     } else return 0;
     if (fs_busy()) { term_print("Busy",ERROR_TEXT); term_newline(); return 1; }
-    unsigned n=fs_media_path(arg);
+    unsigned n=fs_request_path(arg,1);
     if (!n) {
         term_print(fps ? "Usage: play [10|20|30] file":"Usage: view file",ERROR_TEXT);
         term_newline();
