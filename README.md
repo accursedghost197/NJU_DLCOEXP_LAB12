@@ -1,5 +1,7 @@
 # NJU DLCOEXP Lab 12 · RV32I 终端
 
+**首次使用请看 [RC1 建议使用说明](docs/usage.md)**。按离线终端、直连网络、文件、媒体、英文问答、C++ 引导的顺序操作。请配套使用同一版本的位流和主机服务。实板验收待完成。
+
 在 Nexys A7-100T 上运行的五级流水线 RISC-V 计算机。通过 USB 键盘输入命令，CPU 执行裸机 C 程序，结果显示在 VGA 屏幕上。仓库包含完整 RTL、字模、固件镜像、仿真模型和预编译位流。
 
 [上板位流](build/lab12_top.bit) · [Vivado 工程](lab12.xpr) · [命令实现](firmware/main.c) · [系统测试](sim/lab12_top_test.v)
