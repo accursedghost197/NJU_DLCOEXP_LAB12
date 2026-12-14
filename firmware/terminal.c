@@ -1,71 +1,72 @@
-#include "mmio.h"
 #include "terminal.h"
+#include "editor.h"
 
-enum { COLS = 70, STRIDE = 128, BODY_ROWS = 29, RING_ROWS = 127, LEFT = 1, RIGHT = 68 };
-static unsigned first, row, col, history, back;
+enum { WIDTH=68, ROWS=29, RING=127, TITLE_ROW=127 };
+static unsigned oldest, last, top, column, prompt, drawn;
+static unsigned char wrapped[RING];
+static int browsing, notice;
+struct point { unsigned row, col; };
+static struct point focus, mark;
 
-static unsigned physical_row(void) {
-    unsigned index = first + row;
-    return index >= RING_ROWS ? index - RING_ROWS : index;
+static unsigned physical(unsigned row) {
+    unsigned n = oldest + row;
+    return n >= RING ? n-RING : n;
 }
 
-static void cursor(void) {
-    VGA_CURSOR = VGA_ENABLED | (back ? VGA_HIDE_CURSOR : 0) | (physical_row() << 7) | col;
+static void put(unsigned row, unsigned col, unsigned cell) {
+    TEXT_CELLS[(physical(row)<<7) + 1 + col] = cell;
 }
 
-static void clear_row(unsigned index, enum text_style style) {
-    uint32_t cell = (unsigned)style << 8 | ' ';
-    uint32_t pair = cell | (cell << 16);
-    for (unsigned i = 0; i < COLS / 2; ++i)
-        TEXT_WORDS[index * (STRIDE / 2) + i] = pair;
+static unsigned get(unsigned row, unsigned col) {
+    unsigned index = (physical(row)<<7) + 1 + col;
+    return (TEXT_WORDS[index>>1] >> ((index&1)<<4)) & 65535;
 }
 
-static void label(unsigned line, unsigned column, const char *str, enum text_style style) {
-    while (*str)
-        TEXT_CELLS[line * STRIDE + column++] = ((unsigned)style << 8) | (unsigned char)*str++;
+static void clear(unsigned row) {
+    for (unsigned i=0; i<35; ++i) TEXT_WORDS[(row<<6)+i] = 0x00200020;
+}
+
+static unsigned bottom(void) { return last < ROWS ? 0 : last+1-ROWS; }
+
+static void cursor(unsigned row, unsigned col) {
+    VGA_FIRST_ROW = physical(top);
+    VGA_CURSOR = VGA_ENABLED | ((!browsing && top != bottom()) ? VGA_HIDE_CURSOR:0)
+                 | (physical(row)<<7) | (col+1);
+}
+
+void term_notice(const char *s) {
+    notice = *s!=0;
+    for (unsigned i=43; i<69; ++i)
+        TEXT_CELLS[(TITLE_ROW<<7)+i] = (TITLE<<8) | (*s ? *s++ : ' ');
 }
 
 void terminal_init(void) {
     VGA_CURSOR = 0;
-    first = row = history = back = 0;
-    col = LEFT;
-    VGA_FIRST_ROW = 0;
-    for (unsigned i = 0; i < BODY_ROWS; ++i)
-        clear_row(i, NORMAL);
-    clear_row(RING_ROWS, TITLE);
-    label(RING_ROWS, 1, "terminal", TITLE);
-    cursor();
+    for (unsigned i=0; i<ROWS; ++i) clear(i);
+    for (unsigned i=0; i<35; ++i) TEXT_WORDS[(TITLE_ROW<<6)+i] = 0x04200420;
+    const char *s = "terminal";
+    for (unsigned i=0; s[i]; ++i) TEXT_CELLS[(TITLE_ROW<<7)+1+i] = (TITLE<<8)|s[i];
 }
 
-void term_newline(void) {
-    col = LEFT;
-    if (row + 1 < BODY_ROWS) {
-        ++row;
-    } else {
-        if (++first == RING_ROWS) first = 0;
-        clear_row(physical_row(), NORMAL);
-        if (history < RING_ROWS - BODY_ROWS) ++history;
-        VGA_FIRST_ROW = first;
-    }
-    cursor();
+// Only advance while viewing live output. This keeps the selection stable.
+static void advance(int soft) {
+    wrapped[physical(last)] = soft;
+    if (last == RING-1) {
+        oldest = physical(1);
+        if (prompt) --prompt;
+    } else ++last;
+    wrapped[physical(last)] = 0;
+    clear(physical(last));
+    top = bottom();
+    VGA_FIRST_ROW = physical(top);
+    column = 0;
 }
+
+void term_newline(void) { advance(0); }
 
 void term_put(char ch, enum text_style style) {
-    TEXT_CELLS[physical_row() * STRIDE + col] = ((unsigned)style << 8) | (unsigned char)ch;
-    if (col == RIGHT) term_newline();
-    else { ++col; cursor(); }
-}
-
-void term_backspace(void) {
-    if (col == LEFT) {
-        if (row == 0) return;
-        --row;
-        col = RIGHT;
-    } else {
-        --col;
-    }
-    TEXT_CELLS[physical_row() * STRIDE + col] = ' ';
-    cursor();
+    put(last, column, (style<<8)|(unsigned char)ch);
+    if (++column == WIDTH) advance(1);
 }
 
 void term_print(const char *text, enum text_style style) {
@@ -88,25 +89,151 @@ void term_unsigned(uint32_t value) {
     }
 }
 
-static void view(unsigned distance) {
-    back = distance;
-    VGA_FIRST_ROW = first >= back ? first - back : first + RING_ROWS - back;
-    cursor();
+
+static void edit_cursor(void) {
+    unsigned p = edit.pos + 2;
+    cursor(prompt + (p >= WIDTH), p >= WIDTH ? p-WIDTH : p);
 }
 
-char term_read(void) {
-    for (;;) {
-        while (!KEY_READY) { }
-        unsigned key = KEY_DATA;
-        KEY_POP = 1;
-        if (key == KEY_PAGE_UP) {
-            unsigned next = back + BODY_ROWS;
-            view(next > history ? history : next);
-        } else if (key == KEY_PAGE_DOWN) {
-            view(back > BODY_ROWS ? back - BODY_ROWS : 0);
-        } else {
-            if (back) view(0);
-            return (char)key;
+void term_render(unsigned start) {
+    if (edit.len >= 66 && last == prompt) advance(1);
+    if (edit.len < 66 && last > prompt) {
+        --last;
+        wrapped[physical(last)] = 0;
+        top = bottom();
+    }
+    unsigned lo=edit.pos, hi=edit.anchor;
+    if (lo>hi) { unsigned t=lo; lo=hi; hi=t; }
+    for (unsigned i=start; i<drawn || i<edit.len; ++i) {
+        unsigned cell = i < edit.len ? (unsigned char)edit.text[i] : ' ';
+        if (i>=lo && i<hi) cell |= 0x800;
+        put(prompt+(i>=66), i>=66 ? i-66 : i+2, cell);
+    }
+    drawn = edit.len;
+    edit_cursor();
+}
+
+void term_prompt(void) {
+    prompt = last;
+    drawn = 0;
+    put(prompt,0,(PROMPT<<8)|'>');
+    put(prompt,1,(PROMPT<<8)|' ');
+    term_render(0);
+}
+
+void term_finish(int keep) {
+    if (keep) {
+        if (edit.anchor != edit.pos) { edit.anchor = edit.pos; term_render(0); }
+        term_newline();
+    } else {
+        if (last != prompt) clear(physical(last));
+        last = prompt;
+        top = bottom();
+        wrapped[physical(last)] = 0;
+        clear(physical(last));
+        column = 0;
+    }
+}
+
+int key_poll(unsigned *event) {
+    if (!KEY_READY) return 0;
+    *event = KEY_DATA;
+    KEY_POP = 1;
+    return 1;
+}
+
+int term_paused(void) { return browsing || top != bottom(); }
+
+static int before(struct point a, struct point b) {
+    return a.row < b.row || (a.row == b.row && a.col < b.col);
+}
+
+// Moving one endpoint toggles just the interval it crossed. Copying skips
+// padding at hard line ends but preserves spaces across soft wraps.
+static void range(struct point a, struct point b, int copy) {
+    if (before(b,a)) { struct point t=a; a=b; b=t; }
+    unsigned n=0;
+    for (unsigned r=a.row; r<=b.row; ++r) {
+        unsigned lo = r==a.row ? a.col : 0, hi = r==b.row ? b.col : WIDTH;
+        int hard = !wrapped[physical(r)];
+        if (copy && hard)
+            while (hi>lo && (get(r,hi-1)&255)==' ') --hi;
+        for (unsigned i=lo; i<hi; ++i) {
+            unsigned cell=get(r,i);
+            if (!copy) put(r,i,cell^0x800);
+            else if (n < CLIP_SIZE-1) clipboard[n++]=(char)cell;
+            else goto full;
+        }
+        if (copy && hard && r<b.row) {
+            if (n == CLIP_SIZE-1) goto full;
+            clipboard[n++]='\n';
         }
     }
+    if (copy) { clipboard[n]=0; term_notice("Copied"); }
+    return;
+full:
+    clipboard[n]=0;
+    term_notice("Clipboard truncated");
+}
+
+int term_navigate(unsigned event) {
+    if (notice && !browsing) term_notice("");
+    unsigned k=event&255;
+    int page = k==KEY_PAGE_UP || k==KEY_PAGE_DOWN;
+    if (!browsing && k==UP && (event&(CTRL|SHIFT))==(CTRL|SHIFT)) {
+        browsing=1;
+        focus.row = top!=bottom() ? top : (prompt ? prompt-1 : 0);
+        if (focus.row<top) focus.row=top;
+        focus.col=0;
+        mark=focus;
+        term_notice("Browse  Esc to return");
+        cursor(focus.row,0);
+        return 1;
+    }
+    if (!browsing) {
+        if (page || top!=bottom()) {
+            if (k==KEY_PAGE_UP) top = top>ROWS ? top-ROWS : 0;
+            else if (k==KEY_PAGE_DOWN && top+ROWS < bottom()) top+=ROWS;
+            else top=bottom();
+            edit_cursor();
+        }
+        return page;
+    }
+    if (k==ESC || ((event&CTRL) && (k|32)=='c' &&
+        focus.row==mark.row && focus.col==mark.col)) {
+        range(mark,focus,0);
+        browsing=0;
+        top=bottom();
+        term_notice("");
+        edit_cursor();
+        return 1;
+    }
+    if ((event&CTRL) && (k|32)=='c') { range(mark,focus,1); return 1; }
+    struct point from=focus;
+    switch (k) {
+    case HOME: focus.col=0; break;
+    case END: focus.col=WIDTH; break;
+    case LEFT:
+        if (focus.col) --focus.col;
+        else if (focus.row) { --focus.row; focus.col=WIDTH-1; }
+        break;
+    case RIGHT:
+        if (focus.col<WIDTH) ++focus.col;
+        else if (focus.row<last) { ++focus.row; focus.col=0; }
+        break;
+    case UP: case KEY_PAGE_UP:
+        focus.row = focus.row > (page ? ROWS:1) ? focus.row-(page ? ROWS:1):0;
+        break;
+    case DOWN: case KEY_PAGE_DOWN:
+        focus.row += page ? ROWS:1;
+        if (focus.row>last) focus.row=last;
+        break;
+    default: return 1;
+    }
+    if (event&SHIFT) range(from,focus,0);
+    else { range(mark,from,0); mark=focus; }
+    if (focus.row<top) top=focus.row;
+    if (focus.row>=top+ROWS) top=focus.row+1-ROWS;
+    cursor(focus.row,focus.col);
+    return 1;
 }

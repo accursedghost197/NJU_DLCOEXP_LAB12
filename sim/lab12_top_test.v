@@ -2,13 +2,25 @@
 module lab12_top_test;
     reg clk100 = 0, sw = 1;
     always #5 clk100 = ~clk100;
+    tri1 mdio;
     wire ps2_clk, ps2_data, led, hs, vs;
     wire [3:0] r, g, b;
-    localparam SECOND_TICKS = 4000;
+    localparam SECOND_TICKS = 200000;
     ps2_keyboard_model #(.kbd_clk_period(2000)) keys(ps2_clk, ps2_data);
+    wire refclk, rst_n, mdc, txen, crs;
+    wire [1:0] txd,rxd;
+    rmii_peer peer(refclk,rst_n,mdc,txen,txd,mdio,crs,rxd);
     lab12_top #(.TIMER_HZ(SECOND_TICKS)) dut(
+        .ETH_MDIO(mdio),.ETH_CRSDV(crs),.ETH_RXERR(1'b0),.ETH_RXD(rxd),
+        .ETH_REFCLK(refclk),.ETH_MDC(mdc),.ETH_RSTN(rst_n),.ETH_TXEN(txen),.ETH_TXD(txd),
         .CLK100MHZ(clk100), .SW(sw), .PS2_CLK(ps2_clk), .PS2_DATA(ps2_data),
         .LED(led), .VGA_R(r), .VGA_G(g), .VGA_B(b), .VGA_HS(hs), .VGA_VS(vs));
+
+    // Independent passive receiver never acknowledges its first ARP. It
+    // must retain that slot across later traffic and still admit media.
+    net_mmio stalled(.clk(dut.clk),.reset(dut.reset),.eth_clk(dut.eth_clk),
+        .eth_reset(dut.eth_reset),.link(dut.link),.full100(dut.full100),
+        .crs(crs),.rxerr(1'b0),.rxd(rxd),.write(1'b0),.wdata(32'b0),.address(16'b0));
 
     integer prompt_line = 0;
     function [15:0] screen_cell;
@@ -173,12 +185,12 @@ module lab12_top_test;
         expect_text(0,3,0,"hello"); expect_text(1,1,2,"Hello World!");
         test_time;
         command("fib 10","55",2);
-        type_text("help"); enter(5);
-        expect_text((prompt_line-5)%127,1,2,"Available commands:");
-        expect_text((prompt_line-4)%127,1,2,"  help     Show this command list");
-        expect_text((prompt_line-3)%127,1,2,"  hello    Print a greeting");
-        expect_text((prompt_line-2)%127,1,2,"  time     Show uptime in seconds");
-        expect_text((prompt_line-1)%127,1,2,"  fib N    Print Fibonacci number N (0..47)");
+        type_text("help"); enter(7);
+        expect_text((prompt_line-7)%127,1,2,"Available commands:");
+        expect_text((prompt_line-6)%127,1,2,"  help     Show this command list");
+        expect_text((prompt_line-5)%127,1,2,"  hello    Print a greeting");
+        expect_text((prompt_line-4)%127,1,2,"  time     Show uptime in seconds");
+        expect_text((prompt_line-3)%127,1,2,"  fib N    Print Fibonacci number N (0..47)");
         capture_frame;
         command("help extra","Usage: help",3);
         $display("PASS keyboard editing, hello, time, fib 10, VGA frame and glyph");
@@ -209,7 +221,7 @@ module lab12_top_test;
         // 127 accepted characters occupy 66 cells on this row and 61 on the next.
         for (i=0;i<130;i=i+1) keys.kbd_sendcode(scan("x"));
         wait(!dut.keyboard.scan_ready && !dut.key_ready);
-        repeat (800) @(posedge dut.clk);
+        repeat (3000) @(posedge dut.clk);
         if (dut.screen.cursor !== (16'h8000 + ((prompt_line+1)%127)*128 + 62))
             $fatal(1,"command buffer boundary: cursor=%h line=%0d",dut.screen.cursor,prompt_line);
         expect_text((prompt_line+1)%127,61,0,"x ");
@@ -234,9 +246,79 @@ module lab12_top_test;
         prompt_line = 0; await_prompt;
         expect_text(0,3,0,"    ");
         command("fib 10","55",2);
+        // Copy an output with the synchronous CPU readback port.
+        keys.kbd_sendcode('h14); keys.kbd_sendcode('h12);
+        page_key('h75);
+        keys.kbd_sendcode('hf0); keys.kbd_sendcode('h14);
+        page_key('h69);
+        keys.kbd_sendcode('hf0); keys.kbd_sendcode('h12);
+        keys.kbd_sendcode('h14); type_text("c");
+        keys.kbd_sendcode('hf0); keys.kbd_sendcode('h14);
+        keys.kbd_sendcode('h76);
+        keys.kbd_sendcode('h14); type_text("v");
+        keys.kbd_sendcode('hf0); keys.kbd_sendcode('h14);
+        repeat (30000) @(posedge dut.clk);
+        expect_text(prompt_line,3,0,"55");
+        keys.kbd_sendcode('h14); type_text("c");
+        keys.kbd_sendcode('hf0); keys.kbd_sendcode('h14);
+        type_text("fib 12");
+        // Hold both shifts, release one. Select backwards then use right Ctrl.
+        keys.kbd_sendcode('h12); keys.kbd_sendcode('h59);
+        keys.kbd_sendcode('hf0); keys.kbd_sendcode('h12);
+        page_key('h6b); page_key('h6b);
+        keys.kbd_sendcode('hf0); keys.kbd_sendcode('h59);
+        repeat (3000) @(posedge dut.clk);
+        expect_text(prompt_line,7,8,"12");
+        keys.kbd_sendcode('h14); keys.kbd_sendcode('he0); keys.kbd_sendcode('h14);
+        keys.kbd_sendcode('hf0); keys.kbd_sendcode('h14);
+        type_text("xv");
+        keys.kbd_sendcode('he0); keys.kbd_sendcode('hf0); keys.kbd_sendcode('h14);
+        enter(1); expect_text(prompt_line-1,1,2,"144");
+        $display("PASS clipboard, scrollback readback, modifiers and selection");
+        peer.supported=0; peer.online=1;
+        repeat (7000) @(posedge dut.clk);
+        type_text("net status"); enter(3);
+        expect_text(prompt_line-3,1,2,"unsupported link");
+        peer.supported=1;
+        peer.arp_reply;
+        peer.answer(1);
+        repeat (6000) @(posedge dut.clk);
+        if (dut.network.errors!==1) $fatal(1,"MAC bad frame counter");
+        type_text("net echo test"); enter(1);
+        fork
+            peer.answer(2);
+            begin
+                type_text("fi");
+                keys.kbd_sendcode('h12); page_key('h6b);
+                keys.kbd_sendcode('hf0); keys.kbd_sendcode('h12);
+            end
+        join
+        prompt_line=prompt_line+3;
+        wait(dut.screen.cursor==(16'h8000+prompt_line*128+4));
+        expect_text(prompt_line,3,0,"f");
+        expect_text(prompt_line,4,8,"i");
+        keys.kbd_sendcode('h76);
+        keys.kbd_sendcode('h14); type_text("c");
+        keys.kbd_sendcode('hf0); keys.kbd_sendcode('h14);
+        await_prompt;
+        expect_text(prompt_line-3,1,2,"Echo: test");
+        expect_text(prompt_line-2,1,2,"OK 1  first 1  retries 0");
+        peer.media(1);
+        peer.media(0);
+        repeat (1500) @(posedge dut.clk);
+        if (dut.network.errors!==2 || dut.network.media_ready) $fatal(1,"media guard");
+        if (stalled.drops!==2 || !stalled.ready || stalled.rx_length!==60 ||
+            stalled.rx_ram[13]!==6 || !stalled.media_ready)
+            $fatal(1,"busy RX slot overwritten or media not independent");
+        type_text("net status"); enter(3);
+        expect_text(prompt_line-1,1,2,"Media 1");
+        peer.online=0;
+        repeat (6000) @(posedge dut.clk);
+        command("fib 10","55",2);
+        $display("PASS PHY, bad FCS, ARP, L12N HELLO and ECHO over RMII, link loss");
         $display("PASS lab12_top_test: timer, boundary arguments, unknown command, wrap, scroll and warm reset");
         $finish;
     end
-    initial #90000000 $fatal(1,"timeout pc=%h cursor=%h line=%0d first=%0d",
+    initial #180000000 $fatal(1,"timeout pc=%h cursor=%h line=%0d first=%0d",
                              dut.pc, dut.screen.cursor, prompt_line, dut.screen.first_row);
 endmodule

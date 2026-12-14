@@ -1,10 +1,13 @@
 module key_decode(
     input wire clk, reset, consume,
     input wire [7:0] scan,
-    output reg [7:0] key
+    output wire [15:0] event_data
 );
-    reg released, extended_key, left_shift, right_shift;
+    reg released, extended_key, left_shift, right_shift, left_ctrl, right_ctrl;
+    reg [7:0] key;
+    wire ctrl = left_ctrl | right_ctrl;
     wire shift = left_shift | right_shift;
+    assign event_data = {6'b0, ctrl, shift, key};
 
     always @(posedge clk) begin
         if (reset) begin
@@ -12,9 +15,15 @@ module key_decode(
             extended_key <= 0;
             left_shift <= 0;
             right_shift <= 0;
+            left_ctrl <= 0;
+            right_ctrl <= 0;
         end else if (consume) begin
             if (!extended_key && scan == 8'h12) left_shift <= !released;
             if (!extended_key && scan == 8'h59) right_shift <= !released;
+            if (scan == 8'h14) begin
+                if (extended_key) right_ctrl <= !released;
+                else left_ctrl <= !released;
+            end
             released <= scan == 8'hf0;
             if (scan != 8'hf0) extended_key <= scan == 8'he0;
         end
@@ -22,8 +31,23 @@ module key_decode(
 
     always @* begin
         key = 0;
-        if (consume && !released && !extended_key) begin
+        if (consume && !released && extended_key) begin
             case (scan)
+                8'h7d: key = 8'h80;
+                8'h7a: key = 8'h81;
+                8'h6b: key = 8'h82;
+                8'h74: key = 8'h83;
+                8'h75: key = 8'h84;
+                8'h72: key = 8'h85;
+                8'h6c: key = 8'h86;
+                8'h69: key = 8'h87;
+                8'h71: key = 8'h88;
+                8'h5a: key = 8'h0d;
+                default: key = 0;
+            endcase
+        end else if (consume && !released) begin
+            case (scan)
+                8'h76: key = 8'h89;
                 8'h45: key = shift ? 8'h29 : 8'h30;
                 8'h16: key = shift ? 8'h21 : 8'h31;
                 8'h1e: key = shift ? 8'h40 : 8'h32;

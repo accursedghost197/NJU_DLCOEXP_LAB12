@@ -1,4 +1,5 @@
-#include "mmio.h"
+#include "editor.h"
+#include "net.h"
 #include "terminal.h"
 
 static int equal(const char *a, const char *b) {
@@ -51,13 +52,23 @@ static void execute(char *line) {
                 "  help     Show this command list",
                 "  hello    Print a greeting",
                 "  time     Show uptime in seconds",
-                "  fib N    Print Fibonacci number N (0..47)"
+                "  fib N    Print Fibonacci number N (0..47)",
+                "  net      status | echo TEXT | test [N] | connect | probe | cancel",
+                "  keys     Editing and scrollback shortcuts"
             };
             for (unsigned i = 0; i < sizeof lines / sizeof lines[0]; ++i) {
                 if (i) term_newline();
                 term_print(lines[i], RESULT);
             }
         }
+    } else if (equal(cmd, "keys")) {
+        term_print("Arrows Home End Delete  Shift: select  Ctrl+Left/Right: word", RESULT);
+        term_newline();
+        term_print("Ctrl+A/C/X/V: select/copy/cut/paste  Ctrl+C: cancel", RESULT);
+        term_newline();
+        term_print("PgUp/PgDn: scroll  Ctrl+Shift+Up: browse  Esc: return", RESULT);
+    } else if (equal(cmd, "net")) {
+        net_command(arg);
     } else if (equal(cmd, "hello") && !*arg) {
         term_print("Hello World!", RESULT);
     } else if (equal(cmd, "time") && !*arg) {
@@ -73,24 +84,46 @@ static void execute(char *line) {
     term_newline();
 }
 
+static void handle(unsigned event) {
+    if (term_navigate(event)) return;
+    unsigned old = edit.len;
+    int append = old==edit.pos && old==edit.anchor && !(event&CTRL) &&
+                 (event&255)>=' ' && (event&255)<='~';
+    switch (editor_key(event)) {
+    case SUBMIT: {
+        char cmd[LINE_SIZE];
+        for (unsigned i=0; i<=edit.len; ++i) cmd[i]=edit.text[i];
+        term_finish(1);
+        editor_commit();
+        execute(cmd);
+        term_prompt();
+        break;
+    }
+    case INTERRUPT:
+        if (!net_cancel()) {
+            edit.len=0;
+            editor_commit();
+            term_render(0);
+        }
+        break;
+    case TOO_LONG: term_notice("Input limit: 127 bytes"); break;
+    case REDRAW: term_render(append ? old : 0); break;
+    default: break;
+    }
+}
+
 int main(void) {
-    char line[128];
-    unsigned used = 0;
     terminal_init();
-    term_print("> ", PROMPT);
+    term_prompt();
     for (;;) {
-        char ch = term_read();
-        if (ch == '\r') {
-            line[used] = 0;
+        unsigned event;
+        for (unsigned i=0; i<4 && key_poll(&event); ++i) handle(event);
+        net_poll();
+        if (!term_paused() && net_ready()) {
+            term_finish(0);
+            net_print();
             term_newline();
-            execute(line);
-            used = 0;
-            term_print("> ", PROMPT);
-        } else if (ch == '\b') {
-            if (used) { --used; term_backspace(); }
-        } else if (ch >= ' ' && ch <= '~' && used < sizeof line - 1) {
-            line[used++] = ch;
-            term_put(ch, NORMAL);
+            term_prompt();
         }
     }
 }

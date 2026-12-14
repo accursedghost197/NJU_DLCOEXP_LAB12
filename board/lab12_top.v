@@ -4,7 +4,10 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000)(
     input wire [0:0] SW,
     output wire [0:0] LED,
     output wire [3:0] VGA_R, VGA_G, VGA_B,
-    output wire VGA_HS, VGA_VS
+    output wire VGA_HS, VGA_VS,
+    output wire ETH_REFCLK, ETH_RSTN, ETH_MDC, ETH_TXEN,
+    output wire [1:0] ETH_TXD, inout wire ETH_MDIO,
+    input wire ETH_CRSDV, ETH_RXERR, input wire [1:0] ETH_RXD
 );
     reg [1:0] divider = 0;
     always @(posedge CLK100MHZ) divider <= divider + 1'b1;
@@ -19,7 +22,27 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000)(
     wire [31:0] pc, instruction, address, write_data, read_data, ram_read, seconds;
     wire [2:0] memop;
     wire store, ram_write, screen_write, first_write, cursor_write, key_pop, key_ready;
-    wire [7:0] key_data;
+    wire [15:0] key_data;
+    wire [31:0] key_drops, millis, screen_read, net_read;
+    wire net_write, eth_clk, link, full100, drive, mdo;
+    BUFG eth_buf(.I(divider[0]),.O(eth_clk));
+    ODDR #(.DDR_CLK_EDGE("SAME_EDGE")) forward_clock(
+        .C(eth_clk),.CE(1'b1),.D1(1'b1),.D2(1'b0),.R(1'b0),.S(1'b0),.Q(ETH_REFCLK));
+    (* ASYNC_REG="TRUE" *) reg [2:0] eth_pipe=7;
+    always @(posedge eth_clk) eth_pipe<={eth_pipe[1:0],SW[0]};
+    wire eth_reset=eth_pipe[2];
+    assign ETH_MDIO=drive ? mdo:1'bz;
+    phy_status phy(.clk(eth_clk),.reset(eth_reset),.mdi(ETH_MDIO),
+        .rst_n(ETH_RSTN),.mdc(ETH_MDC),.mdo(mdo),.drive(drive),.link(link),.full100(full100));
+    (* IOB="TRUE" *) reg crs, rxerr;
+    (* IOB="TRUE" *) reg [1:0] rxd;
+    always @(posedge eth_clk) begin
+        crs<=ETH_CRSDV; rxerr<=ETH_RXERR; rxd<=ETH_RXD;
+    end
+    net_mmio network(.clk(clk),.reset(reset),.eth_clk(eth_clk),.eth_reset(eth_reset),
+        .link(link),.full100(full100),.crs(crs),.rxerr(rxerr),.rxd(rxd),
+        .txen(ETH_TXEN),.txd(ETH_TXD),.address(address[15:0]),.write(net_write),
+        .wdata(write_data),.rdata(net_read));
     wire [3:0] lanes;
     wire [31:0] aligned;
     rv32ip #(.SYNC_MEMORY_RESET(1)) cpu(
@@ -32,18 +55,19 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000)(
     lab12_mmio bus(.clk(clk), .reset(reset), .store(store), .address(address),
         .ram_read(ram_read), .write_data(write_data), .aligned(aligned), .lanes(lanes),
         .seconds(seconds), .memop(memop), .key_ready(key_ready),
-        .key_data(key_data), .ram_write(ram_write), .screen_write(screen_write),
+        .key_data(key_data),.key_drops(key_drops),.millis(millis),.screen_read(screen_read),
+        .net_write(net_write),.net_read(net_read), .ram_write(ram_write), .screen_write(screen_write),
         .first_write(first_write), .cursor_write(cursor_write), .key_pop(key_pop), .cpu_read(read_data));
     keyboard_mmio keyboard(.clk(clk), .reset(reset), .ps2_clk(PS2_CLK), .ps2_data(PS2_DATA),
-        .pop(key_pop), .ready(key_ready), .data(key_data));
-    timer_mmio #(.CLOCK_HZ(TIMER_HZ)) timer(.clk(clk), .reset(reset), .seconds(seconds));
+        .pop(key_pop), .ready(key_ready), .data(key_data),.drops(key_drops));
+    timer_mmio #(.CLOCK_HZ(TIMER_HZ)) timer(.clk(clk), .reset(reset), .seconds(seconds),.millis(millis));
 
     wire [9:0] x,y;
     wire valid;
     wire [11:0] rgb;
     vga_mmio screen(.clk(clk), .reset(reset), .valid(valid), .x(x), .y(y),
         .screen_write(screen_write), .first_write(first_write), .cursor_write(cursor_write),
-        .address(address[14:0]), .write_data(write_data), .lanes(lanes), .aligned(aligned), .rgb(rgb));
+        .address(address[14:0]), .write_data(write_data), .lanes(lanes), .aligned(aligned), .rgb(rgb),.read_pair(screen_read));
     vga_ctrl vga(.pclk(clk), .reset(reset), .vga_data(rgb), .h_addr(x), .v_addr(y),
         .hsync(VGA_HS), .vsync(VGA_VS), .valid(valid), .vga_r(VGA_R), .vga_g(VGA_G), .vga_b(VGA_B));
 endmodule

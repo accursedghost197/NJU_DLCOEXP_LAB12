@@ -4,7 +4,9 @@ module lab12_mmio(
     input wire [31:0] address, write_data, ram_read, seconds,
     input wire [2:0] memop,
     input wire key_ready,
-    input wire [7:0] key_data,
+    input wire [15:0] key_data,
+    input wire [31:0] key_drops, millis, screen_read, net_read,
+    output wire net_write,
     output wire ram_write, screen_write, first_write, cursor_write, key_pop,
     output wire [31:0] cpu_read,
     output reg [3:0] lanes,
@@ -29,16 +31,22 @@ module lab12_mmio(
     assign key_pop = word_write && address == 32'h00300008;
 
     // Match the synchronous RAM read latency used by the CPU's MEM stage.
-    reg selected_ram;
+    reg selected_ram, selected_screen, selected_net;
+    assign net_write=writing && address[31:16]==16'h0050;
     reg [31:0] peripheral_data;
     always @(posedge clk) begin
         selected_ram <= ram_select;
+        selected_screen <= address[31:15]==(32'h00200000 >> 15);
+        selected_net <= address[31:16]==16'h0050;
         case (address)
             32'h00300000: peripheral_data <= {31'b0, key_ready};
-            32'h00300004: peripheral_data <= {24'b0, key_data};
+            32'h00300004: peripheral_data <= {16'b0, key_data};
+            32'h0030000c: peripheral_data <= key_drops;
+            32'h00400004: peripheral_data <= millis;
             32'h00400000: peripheral_data <= seconds;
             default: peripheral_data <= 0;
         endcase
     end
-    assign cpu_read = selected_ram ? ram_read : peripheral_data;
+    assign cpu_read = selected_ram ? ram_read : selected_screen ? screen_read :
+                      selected_net ? net_read : peripheral_data;
 endmodule

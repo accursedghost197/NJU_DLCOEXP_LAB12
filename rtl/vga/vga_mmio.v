@@ -6,6 +6,7 @@ module vga_mmio(
     input wire [14:0] address,
     input wire [31:0] write_data, aligned,
     input wire [3:0] lanes,
+    output reg [31:0] read_pair,
     output wire [11:0] rgb
 );
     // Two 16-bit cells per word; each cell holds an ASCII byte and a style byte.
@@ -24,6 +25,8 @@ module vga_mmio(
             blink <= blink + 1'b1;
         end
     end
+    // CPU uses aligned word loads for scrollback and byte enables for updates.
+    always @(posedge clk) read_pair <= cells[address[14:2]];
     integer i;
     always @(posedge clk)
         for (i = 0; i < 4; i = i + 1)
@@ -43,6 +46,7 @@ module vga_mmio(
     wire [6:0] physical = line == 0 ? 7'd127 :
                           sum >= 127 ? sum - 8'd127 : sum;
     reg [31:0] pair;
+    reg selected_q;
     reg odd, inside_d, inside_q, cursor_d, cursor_q, enabled_d, enabled_q;
     reg [3:0] row_d, dot_d, dot_q;
     reg [4:0] line_d, line_q;
@@ -58,6 +62,7 @@ module vga_mmio(
         line_d <= line; line_q <= line_d;
         inside_d <= inside_cells; inside_q <= inside_d;
         enabled_d <= cursor[15]; enabled_q <= enabled_d;
+        selected_q <= cell_data[11];
         style_q <= cell_data[10:8];
         cursor_d <= !cursor[14] && !blink[23] && {physical,col} == cursor[13:0] && y[3:0] >= 14;
         cursor_q <= cursor_d;
@@ -76,5 +81,5 @@ module vga_mmio(
     end
     wire [11:0] paper = line_q == 0 ? HEADER_BG : BG;
     assign rgb = !enabled_q ? BG : inside_q && cursor_q ? 12'h5ec :
-                 inside_q && glyph[dot_q] ? ink : paper;
+                 inside_q && (glyph[dot_q] ^ selected_q) ? ink : paper;
 endmodule

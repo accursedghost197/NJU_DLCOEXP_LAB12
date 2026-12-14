@@ -7,7 +7,13 @@ void terminal_init(void);
 void term_put(char ch, enum text_style style);
 void term_print(const char *text, enum text_style style);
 void term_unsigned(uint32_t value);
-void term_backspace(void);
+
 void term_newline(void);
-char term_read(void);
+int key_poll(unsigned *event);
+int term_navigate(unsigned event);
+int term_paused(void);
+void term_prompt(void);
+void term_render(unsigned start);
+void term_finish(int keep);
+void term_notice(const char *s);
 #endif

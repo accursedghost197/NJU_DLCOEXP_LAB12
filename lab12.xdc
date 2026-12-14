@@ -29,3 +29,33 @@ set_false_path -from [get_ports {PS2_DATA}] -to [get_cells -hier -regexp {.*ps2_
 
 create_clock -name board_clk -period 10.000 [get_ports CLK100MHZ]
 create_generated_clock -name terminal_clk -source [get_ports CLK100MHZ] -divide_by 4 [get_pins pixel_buf/O]
+
+# LAN8720A, 100 Mb/s RMII
+set_property -dict { PACKAGE_PIN C9 IOSTANDARD LVCMOS33 } [get_ports {ETH_MDC}]
+set_property -dict { PACKAGE_PIN A9 IOSTANDARD LVCMOS33 } [get_ports {ETH_MDIO}]
+set_property -dict { PACKAGE_PIN B3 IOSTANDARD LVCMOS33 } [get_ports {ETH_RSTN}]
+set_property -dict { PACKAGE_PIN D9 IOSTANDARD LVCMOS33 } [get_ports {ETH_CRSDV}]
+set_property -dict { PACKAGE_PIN C10 IOSTANDARD LVCMOS33 } [get_ports {ETH_RXERR}]
+set_property -dict { PACKAGE_PIN C11 IOSTANDARD LVCMOS33 } [get_ports {ETH_RXD[0]}]
+set_property -dict { PACKAGE_PIN D10 IOSTANDARD LVCMOS33 } [get_ports {ETH_RXD[1]}]
+set_property -dict { PACKAGE_PIN B9 IOSTANDARD LVCMOS33 } [get_ports {ETH_TXEN}]
+set_property -dict { PACKAGE_PIN A10 IOSTANDARD LVCMOS33 } [get_ports {ETH_TXD[0]}]
+set_property -dict { PACKAGE_PIN A8 IOSTANDARD LVCMOS33 } [get_ports {ETH_TXD[1]}]
+set_property -dict { PACKAGE_PIN D5 IOSTANDARD LVCMOS33 } [get_ports {ETH_REFCLK}]
+set_property PULLUP true [get_ports ETH_MDIO]
+set_property SLEW FAST [get_ports ETH_REFCLK]
+create_generated_clock -name rmii -source [get_ports CLK100MHZ] -divide_by 2 [get_pins eth_buf/O]
+create_generated_clock -name phy_ref -source [get_pins forward_clock/C] -divide_by 1 [get_ports ETH_REFCLK]
+# LAN8720A REF_CLK IN mode, including 0.5 ns trace allowance
+set_input_delay -clock phy_ref -max 14.5 [get_ports {ETH_RXD[*] ETH_CRSDV ETH_RXERR}]
+set_input_delay -clock phy_ref -min 2.5 [get_ports {ETH_RXD[*] ETH_CRSDV ETH_RXERR}]
+set_output_delay -clock phy_ref -max 4.5 [get_ports {ETH_TXD[*] ETH_TXEN}]
+set_output_delay -clock phy_ref -min -2.0 [get_ports {ETH_TXD[*] ETH_TXEN}]
+# Management I/O operates with clock enables (32 clocks per half-period).
+set_input_delay -clock rmii -max 5 [get_ports ETH_MDIO]
+set_input_delay -clock rmii -min 0 [get_ports ETH_MDIO]
+set_output_delay -clock rmii -max 5 [get_ports {ETH_MDC ETH_MDIO ETH_RSTN}]
+set_output_delay -clock rmii -min 0 [get_ports {ETH_MDC ETH_MDIO ETH_RSTN}]
+# Bound output latency within one pixel period. No external pixel clock.
+set_output_delay -clock terminal_clk -max 5 [get_ports {VGA_* LED[*]}]
+set_output_delay -clock terminal_clk -min 0 [get_ports {VGA_* LED[*]}]
