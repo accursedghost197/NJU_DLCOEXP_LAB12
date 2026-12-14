@@ -222,5 +222,10 @@ export function filesystem(directory = share) {
     return page()
   }
 
-  return {cancel,expire,dispatch}
+  function mediaPath(raw) {
+    const entry=resolve(raw)
+    requireThat(entry.stat.isFile(),'IS A DIRECTORY')
+    return entry.file
+  }
+  return {cancel,expire,dispatch,mediaPath}
 }

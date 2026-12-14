@@ -1,5 +1,6 @@
 // Run with Node.js 22.2+. No external packages or administrator rights needed.
 import { filesystem, share, CD, FETCH } from './files.mjs'
+import { player, START, HOLD } from './media.mjs'
 import dgram from 'node:dgram'
 import { randomInt } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
@@ -33,7 +34,7 @@ export function decode(b) {
 
 // Single direct peer. HELLO retries are idempotent, older sessions cannot
 // revive jobs. A request number identifies exactly one request body.
-export function service(files) {
+export function service(files,media) {
   let session = 0, helloTime = 0
   const replies = new Map(), hellos = new Set()
   const stats = { calls: 0, duplicates: 0, rejected: 0 }
@@ -54,6 +55,7 @@ export function service(files) {
       helloTime = Date.now()
       session = randomInt(1, 0x100000000)
       files?.cancel()
+      media?.cancel()
       replies.clear()
       ++stats.calls
       return encode(HELLO, session, m.id, undefined, 2)
@@ -75,10 +77,14 @@ export function service(files) {
       case CANCEL:
         if (m.data.length !== 4) return reject()
         files?.cancel()
+        media?.cancel()
         replies.set(m.data.readUInt32BE(), { request: Buffer.alloc(0) })
         break
       default:
-        if (files && m.type>=CD && m.type<=FETCH) {
+        if (media && m.type>=START && m.type<=HOLD) {
+          try { data=media.dispatch(m.type,m.data,session) }
+          catch (err) { flags=6; data=Buffer.from(err.reason || 'MEDIA ERROR') }
+        } else if (files && m.type>=CD && m.type<=FETCH) {
           try { data = files.dispatch(m.type,m.data) }
           catch (err) {
             flags = 6
@@ -96,26 +102,32 @@ export function service(files) {
 }
 
 export function listen(loopback = false, files = loopback ? null : filesystem()) {
-  const server = service(files)
   const socket = dgram.createSocket('udp4')
   const address = loopback ? '127.0.0.1' : host
+  const pixels=files ? dgram.createSocket('udp4') : null
+  const media=pixels && player(files,b=>pixels.send(b,MEDIA,loopback ? '127.0.0.2':board))
+  const server=service(files,media)
+  if (pixels) {
+    pixels.on('error',e=>socket.emit('error',e))
+    pixels.bind(MEDIA,address,()=>socket.bind(CONTROL,address))
+  }
   socket.on('message', (b, peer) => {
     if (peer.address !== (loopback ? '127.0.0.2' : board) || peer.port !== CONTROL) return
     const reply = server.handle(b)
     if (reply) socket.send(reply, peer.port, peer.address)
   })
   if (files) {
-    const timer = setInterval(files.expire,1000).unref()
-    socket.once('close', () => { clearInterval(timer); files.cancel() })
+    const timer = setInterval(()=>{ files.expire(); media.expire() },1000).unref()
+    socket.once('close', () => { clearInterval(timer); media.cancel(); pixels.close(); files.cancel() })
   }
-  socket.bind(CONTROL, address)
+  if (!pixels) socket.bind(CONTROL, address)
   return { socket, stats: server.stats }
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const { socket, stats } = listen()
   console.log('Shared directory:', share)
-  socket.on('listening', () => console.log(`lab12d listening on ${host}:${CONTROL} for ${board}`))
+  socket.on('listening', () => console.log(`lab12d listening on ${host}:${CONTROL} and UDP ${MEDIA} for ${board}`))
   socket.on('error', e => {
     console.error(e.message, 'Check the wired IPv4 address and UDP port.')
     process.exitCode = 1
