@@ -1,0 +1,205 @@
+#include "media.h"
+#include "fs.h"
+#include "net.h"
+#include "terminal.h"
+#include "mmio.h"
+
+#ifndef MEDIA_TEST
+#define LINK_STATUS REG32(0x00500000)
+#define CONTROL REG32(0x00500024)
+#define SESSION REG32(0x00500028)
+#define ARM REG32(0x0050002c)
+#define STATE REG32(0x00500030)
+#define SHOWN REG32(0x00500034)
+#define REJECTED REG32(0x00500038)
+#endif
+
+enum { START=32, READY=33, HOLD=34, SENT=1, END_STREAM=2 };
+enum { OFF, BARS, STILL, VIDEO };
+static unsigned mode, waiting, token, frame, due, heartbeat, sent_at;
+static unsigned skipped, lost, retries, started, elapsed, pause_time;
+static int receiving, paused, host_paused, requested_pause, timed;
+
+static int same(const char *a,const char *b) {
+    while (*a && *a==*b) { ++a; ++b; }
+    return *a==*b;
+}
+static unsigned get32(const unsigned char *b) {
+    return ((unsigned)b[0]<<24)|((unsigned)b[1]<<16)|(b[2]<<8)|b[3];
+}
+static void put32(unsigned char *b,unsigned v) {
+    b[0]=v>>24; b[1]=v>>16; b[2]=v>>8; b[3]=v;
+}
+
+static void stop(const char *why) {
+    CONTROL=0;
+    if (mode!=BARS) {
+        if (timed) elapsed=(paused ? pause_time:MILLIS)-started;
+        net_file_abort();
+    }
+    waiting=mode=0;
+    term_notice(why);
+}
+
+int media_command(const char *cmd,const char *arg) {
+    unsigned fps;
+    if (same(cmd,"bars")) {
+        if (fs_busy()) { term_print("Busy",ERROR_TEXT); term_newline(); return 1; }
+        mode=BARS;
+        CONTROL=2;
+        return 1;
+    }
+    if (same(cmd,"view")) fps=0;
+    else if (same(cmd,"play")) {
+        fps=20;
+        if (*arg>='1' && *arg<='3' && arg[1]=='0' && arg[2]==' ') {
+            fps=*arg=='1' ? 10:*arg=='3' ? 30:20;
+            arg+=3;
+        }
+    } else return 0;
+    if (fs_busy()) { term_print("Busy",ERROR_TEXT); term_newline(); return 1; }
+    unsigned n=fs_media_path(arg);
+    if (!n) {
+        term_print(fps ? "Usage: play [10|20|30] file":"Usage: view file",ERROR_TEXT);
+        term_newline();
+        return 1;
+    }
+    net_data[0]=fps;
+    if (!net_file_request(START,n)) {
+        term_print("Offline or busy",ERROR_TEXT);
+        term_newline();
+        return 1;
+    }
+    mode=fps ? VIDEO:STILL;
+    waiting=START;
+    token=receiving=paused=host_paused=timed=0;
+    term_notice("Loading... Esc cancels");
+    return 1;
+}
+
+int media_key(unsigned event) {
+    if (!mode) return 0;
+    unsigned k=event&255;
+    if (k==ESC || ((event&CTRL) && (k|32)=='c')) stop("");
+    else if (mode==VIDEO && k==' ' && token) {
+        unsigned now=MILLIS;
+        paused=!paused;
+        if (paused) pause_time=now;
+        else {
+            unsigned duration=now-pause_time;
+            if (timed) started+=duration;
+            due+=duration;
+            sent_at+=duration;
+        }
+        CONTROL=paused ? 5:1;
+        term_notice(paused ? "Paused":"");
+    }
+    return 1;
+}
+
+static void rpc(unsigned kind,unsigned size) {
+    if (net_file_request(kind,size)) waiting=kind;
+    else stop("Media offline");
+}
+static void pull(unsigned missing) {
+    put32(net_data,token);
+    put32(net_data+4,frame);
+    net_data[8]=missing>>8;
+    net_data[9]=missing;
+    rpc(READY,10);
+}
+static void arm(unsigned now) {
+    ARM=frame;
+    due=now;
+    retries=receiving=0;
+}
+static void response(unsigned now) {
+    int result=net_file_result();
+    if (!result) return;
+    unsigned kind=waiting;
+    waiting=0;
+    if (result<0) { stop((const char *)net_data); return; }
+    if (kind==START) {
+        if (net_length!=4 || !(token=get32(net_data))) { stop("Bad stream"); return; }
+        SESSION=net_session();
+        CONTROL=1;
+        frame=token;
+        skipped=lost=elapsed=0;
+        heartbeat=now;
+        arm(now);
+    } else if (kind==HOLD) {
+        host_paused=requested_pause;
+        heartbeat=now;
+    } else {
+        if (net_length!=8) { stop("Bad media reply"); return; }
+        if (net_data[0]==END_STREAM) { stop(""); return; }
+        if (net_data[0]==SENT) {
+            skipped+=get32(net_data+4);
+            if (!timed) { timed=1; started=paused ? pause_time:now; }
+            sent_at=paused ? pause_time:now;
+            receiving=1;
+        } else {
+            due=now+((net_data[2]<<8)|net_data[3]);
+        }
+    }
+}
+
+void media_poll(void) {
+    if (mode==OFF || mode==BARS) return;
+    if ((LINK_STATUS&3)!=3) { stop("Link down"); return; }
+    unsigned now=MILLIS;
+    if (waiting) { response(now); return; }
+    unsigned state=STATE;
+    int displayed=!!(state&65536);
+    if (paused!=host_paused || ((paused || (mode==STILL && displayed)) && now-heartbeat>=1000)) {
+        put32(net_data,token);
+        net_data[4]=requested_pause=paused;
+        rpc(HOLD,5);
+        return;
+    }
+    if (paused) return;
+    if (displayed) {
+        if (mode==STILL) return;
+        ++frame;
+        arm(now);
+        return;
+    }
+    if (!receiving) {
+        if ((int32_t)(now-due)>=0) pull(65535);
+        return;
+    }
+    // An intact frame is owned by scanout until its vertical-blank ACK.
+    unsigned missing=(~state)&65535;
+    if (!missing || (state&(1u<<18))) return;
+    if (now-sent_at < (mode==STILL ? 100u:26u)) return;
+    if (mode==STILL) {
+        if (++retries>5) stop("Image timed out");
+        else pull(missing);
+    } else {
+        ++lost;
+        ++frame;
+        arm(now);
+    }
+}
+
+void media_stats(void) {
+    unsigned shown=SHOWN;
+    term_newline();
+    term_print("Frames ",RESULT); term_unsigned(shown);
+    term_print("  dropped ",RESULT); term_unsigned(lost+skipped);
+    term_print("  skipped by host ",RESULT); term_unsigned(skipped);
+    term_newline();
+    term_print("Rejected ",RESULT); term_unsigned(REJECTED);
+    term_print("  active ms ",RESULT); term_unsigned(elapsed);
+    // RV32I has no hardware integer divide. Show one decimal digit.
+    if (elapsed && shown && shown<400000) {
+        unsigned scaled=(shown<<13)+(shown<<10)+(shown<<9)+(shown<<8)+(shown<<4);
+        unsigned whole=0, tenth=0;
+        while (scaled>=elapsed && whole<1000) {
+            scaled-=elapsed;
+            if (++tenth==10) { tenth=0; ++whole; }
+        }
+        term_print("  fps ",RESULT); term_unsigned(whole);
+        term_put('.',RESULT); term_unsigned(tenth);
+    }
+}

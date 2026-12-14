@@ -188,8 +188,7 @@ static void receive(unsigned n) {
 void net_poll(void) {
     unsigned status=STATUS, now=MILLIS;
     if (status&16) {
-        // The media lane is a hardware staging slot. Until playback is
-        // enabled, count validated packets without copying the pixels.
+        // Legacy diagnostic slot. Streaming packets go directly to frame_rx.
         unsigned sid=0;
         for (unsigned i=50; i<54; ++i) sid=(sid<<8)|MEDIA_RX[i];
         if (session && sid==session) ++media_seen;
@@ -208,8 +207,9 @@ void net_poll(void) {
     if (reply_arp) { reply_arp=0; arp(1); return; }
     if (!pending && !session && (int32_t)(now-next_hello)>=0) request(HELLO);
     if (!pending) return;
+    // READY and HOLD are memory-only control messages.
     // Windows may need to inspect attributes on several path components.
-    if (sent && now-since<(pending>=FILE_RPC ? 1500u:200u)) return;
+    if (sent && now-since<(pending>32 ? 120u : pending>=FILE_RPC ? 1500u:200u)) return;
     if (sent && retries==3) {
         if (pending==ECHO) result(0);
         else if (task) finish("Timeout");
@@ -244,6 +244,7 @@ int net_file_request(unsigned type, unsigned len) {
     request(session ? type:HELLO);
     return 1;
 }
+unsigned net_session(void) { return session; }
 int net_file_result(void) { return file_result; }
 void net_file_abort(void) {
     task=pending=0;

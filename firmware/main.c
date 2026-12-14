@@ -1,5 +1,6 @@
 #include "editor.h"
 #include "fs.h"
+#include "media.h"
 #include "net.h"
 #include "terminal.h"
 
@@ -54,10 +55,12 @@ static void execute(char *line) {
                 "  hello    Print a greeting",
                 "  time     Show uptime in seconds",
                 "  fib N    Print Fibonacci number N (0..47)",
-                "  net      status | echo TEXT | test [N] | connect | probe | cancel",
+                "  net      status|stats|echo TEXT|test [N]|connect|probe|cancel",
                 "  keys     Editing and scrollback shortcuts",
                 "  pwd      ls [path] | cd path | cat file | mkdir path",
-                "  edit     edit file   Ctrl+S save   Esc close"
+                "  edit     edit file   Ctrl+S save   Esc close",
+                "  view     view image.png    bars: VGA test pattern",
+                "  play     play [10|20|30] file.gif|mp4   Space pause   Esc exit"
             };
             for (unsigned i = 0; i < sizeof lines / sizeof lines[0]; ++i) {
                 if (i) term_newline();
@@ -72,7 +75,8 @@ static void execute(char *line) {
         term_print("PgUp/PgDn: scroll  Ctrl+Shift+Up: browse  Esc: return", RESULT);
     } else if (equal(cmd, "net")) {
         net_command(arg);
-    } else if (fs_command(cmd,arg)) {
+        if (equal(arg,"stats")) media_stats();
+    } else if (media_command(cmd,arg) || fs_command(cmd,arg)) {
         return;
     } else if (equal(cmd, "hello") && !*arg) {
         term_print("Hello World!", RESULT);
@@ -90,7 +94,7 @@ static void execute(char *line) {
 }
 
 static void handle(unsigned event) {
-    if (fs_key(event) || term_navigate(event)) return;
+    if (media_key(event) || fs_key(event) || term_navigate(event)) return;
     unsigned old = edit.len;
     int append = old==edit.pos && old==edit.anchor && !(event&CTRL) &&
                  (event&255)>=' ' && (event&255)<='~';
@@ -125,6 +129,7 @@ int main(void) {
         for (unsigned i=0; i<4 && key_poll(&event); ++i) handle(event);
         net_poll();
         fs_poll();
+        media_poll();
         if (!term_paused() && net_ready()) {
             term_finish(0);
             net_print();

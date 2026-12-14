@@ -167,6 +167,36 @@ module rmii_peer(
             inject(0);
         end
     endtask
+    // Start with the addresses from the most recent control reply.
+    // Vary every pixel, including the byte at each packet boundary.
+    task pixels;
+        input [31:0] id;
+        input [15:0] part;
+        input [7:0] seed;
+        integer j, pseudo;
+        reg [15:0] cs;
+        begin
+            repeat (2700) @(negedge clk);
+            n=1266;
+            {frame[16],frame[17]}=1252;
+            {frame[34],frame[35]}=4013;
+            {frame[36],frame[37]}=4013;
+            {frame[38],frame[39]}=1232;
+            frame[47]=40;
+            {frame[54],frame[55],frame[56],frame[57]}=id;
+            {frame[58],frame[59]}=part;
+            {frame[60],frame[61]}=16;
+            {frame[62],frame[63]}=1200;
+            for(j=0;j<1200;j=j+1) frame[j+66]=(part*1200+j)^seed;
+            frame[24]=0; frame[25]=0; frame[40]=0; frame[41]=0;
+            cs=check(14,34,0);
+            {frame[24],frame[25]}=cs;
+            pseudo='hc0a8+'h4d01+'hc0a8+'h4d02+17+1232;
+            cs=check(34,n,pseudo);
+            {frame[40],frame[41]}=cs ? cs:16'hffff;
+            inject(0);
+        end
+    endtask
     task answer;
         input [7:0] kind;
         integer pseudo;

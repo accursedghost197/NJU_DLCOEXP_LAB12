@@ -3,4 +3,6 @@
 int fs_command(const char *cmd,const char *path);
 int fs_key(unsigned event);
 void fs_poll(void);
+int fs_busy(void);
+unsigned fs_media_path(const char *arg);
 #endif

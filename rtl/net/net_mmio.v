@@ -2,7 +2,9 @@
 // CPU and MAC each own a port. A toggle transfers ownership only after
 // the entire frame has been stored. Data/length remain stable until ACK.
 module net_mmio(
-    input wire clk, reset, eth_clk, eth_reset, link, full100,
+    input wire clk, reset, eth_clk, eth_reset, link, full100, vsync,
+    output wire pixel_write, front, output wire [14:0] pixel_addr,
+    output wire [7:0] pixel, output wire [1:0] mode,
     input wire crs, rxerr, input wire [1:0] rxd,
     output wire txen, output wire [1:0] txd,
     input wire [15:0] address, input wire write,
@@ -18,6 +20,16 @@ module net_mmio(
     (* ram_style="block" *) reg [7:0] rx_ram[0:2047], tx_ram[0:2047], media_ram[0:2047];
     wire ready=rx_sync[1]!=rx_ack;
     wire media_ready=media_sync[1]!=media_ack;
+    wire streaming, media_pop;
+    wire [10:0] media_addr;
+    wire [31:0] media_control;
+    reg media_select;
+    assign pixel=media_data;
+    frame_rx frames(.clk(clk),.reset(reset),.vsync(vsync),.address(address),
+        .write(write),.wdata(wdata),.read_data(media_control),.ready(media_ready),
+        .size(media_length),.data(media_data),.rd_addr(media_addr),.pop(media_pop),
+        .streaming(streaming),.pixel_write(pixel_write),.pixel_addr(pixel_addr),
+        .front(front),.mode(mode));
     wire busy=tx_offer!=done_sync[1];
     wire [10:0] rx_index, tx_index;
     wire [7:0] rx_byte;
@@ -79,7 +91,8 @@ module net_mmio(
     always @(posedge clk) begin
         window<=address[15:11];
         rx_data<=rx_ram[address[10:0]];
-        media_data<=media_ram[address[10:0]];
+        media_select<=address>=16'h24 && address<=16'h38;
+        media_data<=media_ram[streaming ? media_addr : address[10:0]];
         if (write && address[15:11]==4 && !busy) tx_ram[address[10:0]]<=wdata[7:0];
     end
     // Both clocks are synchronous derivatives of CLK100MHZ. The two
@@ -95,15 +108,16 @@ module net_mmio(
             media_sync<={media_sync[0],media_offer};
             link_sync<={link_sync[0],link};
             speed_sync<={speed_sync[0],full100};
+            if (media_pop) media_ack<=media_sync[1];
             if (write) case(address)
                 8: if (ready) rx_ack<=rx_sync[1];
                 12: if (!busy) tx_length<=(wdata<=1514) ? wdata[10:0] : 0;
                 16: if (!busy && tx_length>=14) tx_offer<=!tx_offer;
-                32: if (media_ready) media_ack<=media_sync[1];
+                32: if (media_ready && !streaming) media_ack<=media_sync[1];
             endcase
         end
         case(address)
-            0: control<={27'b0,media_ready,busy,ready,speed_sync[1],link_sync[1]};
+            0: control<={27'b0,(media_ready && !streaming),busy,ready,speed_sync[1],link_sync[1]};
             4: control<={21'b0,rx_length};
             20: control<=errors;
             24: control<=drops;
@@ -111,6 +125,6 @@ module net_mmio(
             default: control<=0;
         endcase
     end
-    assign rdata=window==2 ? {24'b0,rx_data} :
+    assign rdata=media_select ? media_control : window==2 ? {24'b0,rx_data} :
                  window==6 ? {24'b0,media_data} : control;
 endmodule

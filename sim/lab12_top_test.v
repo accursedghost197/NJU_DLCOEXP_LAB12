@@ -16,9 +16,11 @@ module lab12_top_test;
         .CLK100MHZ(clk100), .SW(sw), .PS2_CLK(ps2_clk), .PS2_DATA(ps2_data),
         .LED(led), .VGA_R(r), .VGA_G(g), .VGA_B(b), .VGA_HS(hs), .VGA_VS(vs));
 
+    // Keep simulated network timeouts longer than a 16-packet RMII burst.
+    defparam dut.timer.MS=5000;
     // Independent passive receiver never acknowledges its first ARP. It
     // must retain that slot across later traffic and still admit media.
-    net_mmio stalled(.clk(dut.clk),.reset(dut.reset),.eth_clk(dut.eth_clk),
+    net_mmio stalled(.vsync(vs),.clk(dut.clk),.reset(dut.reset),.eth_clk(dut.eth_clk),
         .eth_reset(dut.eth_reset),.link(dut.link),.full100(dut.full100),
         .crs(crs),.rxerr(1'b0),.rxd(rxd),.write(1'b0),.wdata(32'b0),.address(16'b0));
 
@@ -142,6 +144,26 @@ module lab12_top_test;
         y_d <= dut.y; y_q <= y_d;
         visible_d <= dut.valid; visible_q <= visible_d;
     end
+    task verify_media;
+        input [7:0] seed;
+        integer count;
+        reg [7:0] sample;
+        reg [11:0] expected;
+        begin
+            count=0;
+            wait(visible_q && x_q==0 && y_q==0);
+            while (count<640*480) begin
+                @(negedge dut.clk);
+                if (visible_q) begin
+                    sample=((y_q>>2)*160+(x_q>>2))^seed;
+                    expected={sample[7:5],sample[7],sample[4:2],sample[4],sample[1:0],sample[1:0]};
+                    if ({r,g,b}!==expected || count!=y_q*640+x_q)
+                        $fatal(1,"media pixel %0d,%0d got=%h want=%h",x_q,y_q,{r,g,b},expected);
+                    count=count+1;
+                end
+            end
+        end
+    endtask
     task capture_frame;
         integer fp, pixels;
         reg [8:0] title_row;
@@ -185,12 +207,12 @@ module lab12_top_test;
         expect_text(0,3,0,"hello"); expect_text(1,1,2,"Hello World!");
         test_time;
         command("fib 10","55",2);
-        type_text("help"); enter(9);
-        expect_text((prompt_line-9)%127,1,2,"Available commands:");
-        expect_text((prompt_line-8)%127,1,2,"  help     Show this command list");
-        expect_text((prompt_line-7)%127,1,2,"  hello    Print a greeting");
-        expect_text((prompt_line-6)%127,1,2,"  time     Show uptime in seconds");
-        expect_text((prompt_line-5)%127,1,2,"  fib N    Print Fibonacci number N (0..47)");
+        type_text("help"); enter(11);
+        expect_text((prompt_line-11)%127,1,2,"Available commands:");
+        expect_text((prompt_line-10)%127,1,2,"  help     Show this command list");
+        expect_text((prompt_line-9)%127,1,2,"  hello    Print a greeting");
+        expect_text((prompt_line-8)%127,1,2,"  time     Show uptime in seconds");
+        expect_text((prompt_line-7)%127,1,2,"  fib N    Print Fibonacci number N (0..47)");
         capture_frame;
         command("help extra","Usage: help",3);
         $display("PASS keyboard editing, hello, time, fib 10, VGA frame and glyph");
@@ -335,13 +357,76 @@ module lab12_top_test;
         await_prompt;
         expect_text(prompt_line-1,1,2,"hi");
         $display("PASS M3 edit, CRC, BEGIN/DATA/COMMIT, overlay restore and cat");
+        type_text("view x"); enter(0);
+        peer.file_rpc(32,3,4,{8'd0,"/x"},32'd500);
+        peer.file_rpc(33,10,8,{32'd500,32'd500,16'hffff},{8'd1,56'd0});
+        peer.pixels(499,5,99); // delayed previous stream
+        for (i=15;i>=0;i=i-1) if (i!=5) peer.pixels(500,i,37);
+        peer.pixels(500,2,99); // duplicate must not overwrite the first copy
+        peer.file_rpc(33,10,8,{32'd500,32'd500,16'h0020},{8'd1,56'd0});
+        if (dut.mode!=0 || dut.network.frames.mask!=16'hffdf)
+            $fatal(1,"incomplete image was shown or wrong mask");
+        peer.pixels(500,5,37);
+        wait(dut.mode==1);
+        verify_media(37);
+        if (dut.network.frames.shown!==1 || dut.network.frames.rejected!==2)
+            $fatal(1,"unexpected image counters");
+        keys.kbd_sendcode('h76);
+        wait(dut.mode==0);
+        await_prompt;
+        expect_text(prompt_line-1,3,0,"view x");
+        $display("PASS M4 reordered still, stale and duplicate rejection, bitmap retry, 640x480 pin check");
+
+        type_text("play 20 x"); enter(0);
+        peer.file_rpc(32,3,4,{8'd20,"/x"},32'd700);
+        peer.file_rpc(33,10,8,{32'd700,32'd700,16'hffff},{8'd1,56'd0});
+        for(i=0;i<16;i=i+1) peer.pixels(700,i,12);
+        wait(dut.network.frames.shown==1);
+        fork
+            verify_media(12);
+            begin
+                peer.file_rpc(33,10,8,{32'd700,32'd701,16'hffff},{8'd1,56'd0});
+                for(i=0;i<15;i=i+1) peer.pixels(701,i,23);
+                peer.file_rpc(33,10,8,{32'd700,32'd702,16'hffff},{8'd1,56'd0});
+                peer.pixels(701,15,23);
+                for(i=0;i<16;i=i+1) peer.pixels(702,i,34);
+            end
+        join
+        wait(dut.network.frames.shown==2);
+        peer.file_rpc(33,10,8,{32'd700,32'd703,16'hffff},64'h000000c800000000);
+        verify_media(34);
+        if (dut.network.frames.rejected!==1) $fatal(1,"stale video fragment");
         peer.online=0;
+        wait(dut.mode==0);
+        await_prompt;
+        expect_text(prompt_line-1,3,0,"play 20 x");
+        $display("PASS M4 video double buffer, dropped frame, stale fragment and link loss");
+        type_text("net stats"); enter(5);
+        expect_text((prompt_line+125)%127,1,2,"Frames 2  dropped 1  skipped by host 0");
+        expect_text((prompt_line+126)%127,1,2,"Rejected 1  active ms ");
+        type_text("bars"); enter(0);
+        wait(dut.mode==2);
+        wait(visible_q && x_q==0 && y_q==0);
+        @(negedge dut.clk);
+        if ({r,g,b}!==12'hf00) $fatal(1,"bars top left");
+        wait(visible_q && x_q==639 && y_q==0);
+        @(negedge dut.clk);
+        if ({r,g,b}!==12'h0f0) $fatal(1,"bars top right");
+        wait(visible_q && x_q==0 && y_q==479);
+        @(negedge dut.clk);
+        if ({r,g,b}!==12'h00f) $fatal(1,"bars bottom left");
+        wait(visible_q && x_q==639 && y_q==479);
+        @(negedge dut.clk);
+        if ({r,g,b}!==12'hff0) $fatal(1,"bars bottom right");
+        keys.kbd_sendcode('h76);
+        wait(dut.mode==0);
+        $display("PASS M4 offline bars and Esc");
         repeat (6000) @(posedge dut.clk);
         command("fib 10","55",2);
         $display("PASS PHY, bad FCS, ARP, L12N HELLO and ECHO over RMII, link loss");
         $display("PASS lab12_top_test: timer, boundary arguments, unknown command, wrap, scroll and warm reset");
         $finish;
     end
-    initial #180000000 $fatal(1,"timeout pc=%h cursor=%h line=%0d first=%0d",
+    initial #320000000 $fatal(1,"timeout pc=%h cursor=%h line=%0d first=%0d",
                              dut.pc, dut.screen.cursor, prompt_line, dut.screen.first_row);
 endmodule

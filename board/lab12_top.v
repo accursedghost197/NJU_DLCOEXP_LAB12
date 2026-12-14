@@ -39,7 +39,12 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000)(
     always @(posedge eth_clk) begin
         crs<=ETH_CRSDV; rxerr<=ETH_RXERR; rxd<=ETH_RXD;
     end
-    net_mmio network(.clk(clk),.reset(reset),.eth_clk(eth_clk),.eth_reset(eth_reset),
+    wire pixel_write, front;
+    wire [14:0] pixel_addr;
+    wire [7:0] pixel;
+    wire [1:0] mode;
+    net_mmio network(.vsync(VGA_VS),.pixel_write(pixel_write),.front(front),
+        .pixel_addr(pixel_addr),.pixel(pixel),.mode(mode),.clk(clk),.reset(reset),.eth_clk(eth_clk),.eth_reset(eth_reset),
         .link(link),.full100(full100),.crs(crs),.rxerr(rxerr),.rxd(rxd),
         .txen(ETH_TXEN),.txd(ETH_TXD),.address(address[15:0]),.write(net_write),
         .wdata(write_data),.rdata(net_read));
@@ -64,10 +69,13 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000)(
 
     wire [9:0] x,y;
     wire valid;
-    wire [11:0] rgb;
+    wire [11:0] rgb,text_rgb;
     vga_mmio screen(.clk(clk), .reset(reset), .valid(valid), .x(x), .y(y),
         .screen_write(screen_write), .first_write(first_write), .cursor_write(cursor_write),
-        .address(address[14:0]), .write_data(write_data), .lanes(lanes), .aligned(aligned), .rgb(rgb),.read_pair(screen_read));
+        .address(address[14:0]), .write_data(write_data), .lanes(lanes), .aligned(aligned), .rgb(text_rgb),.read_pair(screen_read));
+    media_scanout display(.clk(clk),.x(x),.y(y),.pixel_write(pixel_write),
+        .pixel_addr(pixel_addr),.pixel(pixel),.front(front),.mode(mode),
+        .text_rgb(text_rgb),.rgb(rgb));
     vga_ctrl vga(.pclk(clk), .reset(reset), .vga_data(rgb), .h_addr(x), .v_addr(y),
         .hsync(VGA_HS), .vsync(VGA_VS), .valid(valid), .vga_r(VGA_R), .vga_g(VGA_G), .vga_b(VGA_B));
 endmodule

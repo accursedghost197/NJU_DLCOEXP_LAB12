@@ -11,4 +11,5 @@ extern unsigned net_length;
 int net_file_request(unsigned type, unsigned len);
 int net_file_result(void);
 void net_file_abort(void);
+unsigned net_session(void);
 #endif
