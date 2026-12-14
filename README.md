@@ -6,9 +6,11 @@
 
 ![640×480 VGA 输出仿真，展示 hello、time、fib 和 help](build/terminal.png)
 
-当前扩展实现 [路线图](docs/network-roadmap.md) 的 M1、M2、[M3 虚拟文件系统](docs/m3.md) 和 [M4 图片、GIF 与视频播放](docs/m4.md)。终端可离线工作。使用网络时请按 [直连与实板验收](docs/m1-m2.md) 配置专用网口，并在笔记本使用 Node.js 22.2 或更新版本运行 `node host/lab12d.mjs`。共享根目录为工程旁边的 `../lab12-share/`。
+当前扩展实现 [路线图](docs/network-roadmap.md) 的 M1、M2、[M3 虚拟文件系统](docs/m3.md)、[M4 图片、GIF 与视频播放](docs/m4.md) 和 [M5 Codex 英文问答](docs/m5.md)。终端可离线工作。使用网络时请按 [直连与实板验收](docs/m1-m2.md) 配置专用网口，并在笔记本使用 Node.js 22.2 或更新版本运行 `node host/lab12d.mjs`。共享根目录为工程旁边的 `../lab12-share/`。
 
 播放媒体需要笔记本上的 FFmpeg。可先运行 `node host/make_media.mjs` 生成测试素材，再在板端用 `view media/test.png` 和 `play media/clip.mp4` 验收。`bars` 可离线测试 VGA。
+
+使用问答前，在启动服务的终端运行 `codex login status` 确认笔记本已登录。用 `node host/tests/ask_test.mjs` 做离线测试，追加 `--live` 可通过本机 UDP 回环提交一个固定的英文问题。仅在可信直连网口上启动服务。
 
 ## 快速上板
 
@@ -32,6 +34,9 @@
 | `bars`、`view media/test.png` | 查看本地彩条或共享目录中的图片 |
 | `play media/demo.gif`、`play 20 media/clip.mp4` | 播放 GIF 或短视频，空格暂停与继续，Esc 或 Ctrl+C 退出 |
 | `net stats` | 查看网络计数、换帧次数、丢帧数和平均帧率 |
+| `ask Why is fib 12 equal to 144?` | 向 Codex 提问，等待期间可运行本地命令。空格翻页，Ctrl+C 取消 |
+| `askfile src/demo.cpp` | 查看文件路径与字节数，按 Y 提交该文件让 Codex 用英文解释，按 N 取消 |
+| `asksave fib.txt` | 将最近一次回答新建保存到 `/notes/fib.txt`，不覆盖已有文件 |
 | 未知命令 | 输出 `Unknown Command` |
 
 每条命令最多 127 个字符。Backspace 可跨自动换行删除本次输入。Page Up 和 Page Down 每次翻动最多 29 行，屏幕之前还能保留 98 行历史。回看时光标隐藏，继续输入会返回原命令行。复位会清空历史。
@@ -48,7 +53,7 @@
 | [rtl/keyboard](rtl/keyboard/) | PS/2 帧接收、扫描码译码、16 位事件队列 |
 | [rtl/vga](rtl/vga/) | 字符显存、字模、光标、VGA 扫描时序和媒体双缓冲 |
 | [rtl/net](rtl/net/) | PHY 管理、RMII MAC、双时钟收发缓冲和媒体分片重组 |
-| [host](host/) | 笔记本 UDP 服务、FFmpeg 解码和主机测试 |
+| [host](host/) | 笔记本 UDP 服务、FFmpeg 解码、Codex 问答和主机测试 |
 | [firmware](firmware/) | 启动汇编、链接脚本、终端驱动、命令解析和初始化镜像 |
 | [sim](sim/) | PS/2 键盘、RMII 对端模型和系统级自检 |
 | [build](build/) | 可直接上板的位流与 VGA 仿真截图 |
@@ -96,6 +101,6 @@ make -C firmware
 
 ## 验证范围
 
-详见 [M4 测试记录及实板步骤](docs/m4.md)、[M3 文件系统操作和测试](docs/m3.md) 与 [M1/M2 网络验收记录](docs/m1-m2.md)。
+详见 [M5 问答与授权流程](docs/m5.md)、[M4 测试记录及实板步骤](docs/m4.md)、[M3 文件系统操作和测试](docs/m3.md) 与 [M1/M2 网络验收记录](docs/m1-m2.md)。
 
 系统测试通过 PS/2 输入帧执行命令，检查显存内容和整帧 VGA 像素顺序，覆盖退格、连续命令、参数边界、历史覆盖、翻页后恢复输入、复位、选区剪贴与网络收发。仿真缩短了计时周期，实板每 2500 万个时钟计一秒。
