@@ -1,6 +1,7 @@
 // Run with Node.js 22.2+. No external packages or administrator rights needed.
 import { filesystem, share, CD, FETCH } from './files.mjs'
 import { player, START, HOLD } from './media.mjs'
+import { questions, ASK, SAVE } from './codex.mjs'
 import dgram from 'node:dgram'
 import { randomInt } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
@@ -34,8 +35,8 @@ export function decode(b) {
 
 // Single direct peer. HELLO retries are idempotent, older sessions cannot
 // revive jobs. A request number identifies exactly one request body.
-export function service(files,media) {
-  let session = 0, helloTime = 0
+export function service(files,media,qa) {
+  let session = 0, helloTime = 0, latest = 0
   const replies = new Map(), hellos = new Set()
   const stats = { calls: 0, duplicates: 0, rejected: 0 }
   function reject() { ++stats.rejected }
@@ -56,6 +57,8 @@ export function service(files,media) {
       session = randomInt(1, 0x100000000)
       files?.cancel()
       media?.cancel()
+      qa?.reset()
+      latest=0
       replies.clear()
       ++stats.calls
       return encode(HELLO, session, m.id, undefined, 2)
@@ -67,6 +70,11 @@ export function service(files,media) {
       ++stats.duplicates
       return cached.reply
     }
+    // Even after the response cache rolls over, a delayed ASK or CANCEL
+    // must not create another paid request or abort a newer job.
+    const question=m.type>=ASK && m.type<=SAVE
+    if (!latest || ((m.id-latest)|0)>0) latest=m.id
+    else if (question || m.type===CANCEL) return reject()
     let data, flags = 2
     switch (m.type) {
       case ECHO: data = m.data; break
@@ -76,12 +84,19 @@ export function service(files,media) {
         break
       case CANCEL:
         if (m.data.length !== 4) return reject()
+        qa?.cancel()
         files?.cancel()
         media?.cancel()
         replies.set(m.data.readUInt32BE(), { request: Buffer.alloc(0) })
         break
       default:
-        if (media && m.type>=START && m.type<=HOLD) {
+        if (qa && question) {
+          try { data=qa.dispatch(m.type,m.data) }
+          catch (err) {
+            flags=6
+            data=Buffer.from(err.reason || (err.code==='EEXIST' ? 'EXISTS':'IO ERROR'))
+          }
+        } else if (media && m.type>=START && m.type<=HOLD) {
           try { data=media.dispatch(m.type,m.data,session) }
           catch (err) { flags=6; data=Buffer.from(err.reason || 'MEDIA ERROR') }
         } else if (files && m.type>=CD && m.type<=FETCH) {
@@ -101,12 +116,13 @@ export function service(files,media) {
   return { handle, stats }
 }
 
-export function listen(loopback = false, files = loopback ? null : filesystem()) {
+export function listen(loopback = false, files = loopback ? null : filesystem(), run) {
   const socket = dgram.createSocket('udp4')
   const address = loopback ? '127.0.0.1' : host
   const pixels=files ? dgram.createSocket('udp4') : null
   const media=pixels && player(files,b=>pixels.send(b,MEDIA,loopback ? '127.0.0.2':board))
-  const server=service(files,media)
+  const qa=files && questions(files,run)
+  const server=service(files,media,qa)
   if (pixels) {
     pixels.on('error',e=>socket.emit('error',e))
     pixels.bind(MEDIA,address,()=>socket.bind(CONTROL,address))
@@ -117,8 +133,8 @@ export function listen(loopback = false, files = loopback ? null : filesystem())
     if (reply) socket.send(reply, peer.port, peer.address)
   })
   if (files) {
-    const timer = setInterval(()=>{ files.expire(); media.expire() },1000).unref()
-    socket.once('close', () => { clearInterval(timer); media.cancel(); pixels.close(); files.cancel() })
+    const timer = setInterval(()=>{ files.expire(); media.expire(); qa.expire() },1000).unref()
+    socket.once('close', () => { clearInterval(timer); qa.reset(); media.cancel(); pixels.close(); files.cancel() })
   }
   if (!pixels) socket.bind(CONTROL, address)
   return { socket, stats: server.stats }

@@ -227,5 +227,23 @@ export function filesystem(directory = share) {
     requireThat(entry.stat.isFile(),'IS A DIRECTORY')
     return entry.file
   }
-  return {cancel,expire,dispatch,mediaPath}
+  // Hold the exact bytes shown in the confirmation prompt, even if the
+  // laptop subsequently changes the file or reassigns a display alias.
+  function questionFile(raw) {
+    const entry=resolve(raw)
+    requireThat(entry.stat.isFile(),'IS A DIRECTORY')
+    requireThat(entry.stat.size<=2048,'LIMIT 2048 BYTES')
+    const data=fs.readFileSync(entry.file)
+    requireThat(data.length && data.length<=2048 && text(data),'ASCII TEXT ONLY')
+    return {name:entry.normalized,data}
+  }
+  function saveAnswer(raw,answer) {
+    const name=raw.toString('ascii')
+    requireThat(safeName(name) && !name.startsWith('#') && /\.txt$/i.test(name),'Use NAME.txt')
+    const entry=resolve(Buffer.from('/notes/'+name),true)
+    requireThat(!entry.stat,'EXISTS')
+    fs.writeFileSync(entry.file,answer,{flag:'wx',mode:0o600})
+  }
+
+  return {cancel,expire,dispatch,mediaPath,questionFile,saveAnswer}
 }
