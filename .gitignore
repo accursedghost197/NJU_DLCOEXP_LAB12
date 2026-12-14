@@ -7,3 +7,4 @@
 /firmware/*.bin
 /host/tests/*_test
 /host/tests/*.exe
+/build/apps/

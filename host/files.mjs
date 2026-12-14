@@ -1,4 +1,4 @@
-// One local, direct peer. This service exposes no process execution or delete RPC.
+// One local, direct peer. No shell command or delete RPC is exposed.
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
@@ -245,5 +245,15 @@ export function filesystem(directory = share) {
     fs.writeFileSync(entry.file,answer,{flag:'wx',mode:0o600})
   }
 
-  return {cancel,expire,dispatch,mediaPath,questionFile,saveAnswer}
+  function cppSource(name,example) {
+    const raw=Buffer.from('/src/'+name+'.cpp')
+    const entry=resolve(raw,true)
+    if (!entry.stat) fs.writeFileSync(entry.file,example,{flag:'wx',mode:0o600})
+    const fresh=resolve(raw)
+    requireThat(fresh.stat.isFile() && fresh.stat.size<=16384,'C++ LIMIT 16 KIB')
+    const source=fs.readFileSync(fresh.file)
+    requireThat(source.length<=16384 && text(source),'ASCII TEXT ONLY')
+    return source.toString('ascii')
+  }
+  return {cancel,expire,dispatch,mediaPath,questionFile,saveAnswer,cppSource}
 }
