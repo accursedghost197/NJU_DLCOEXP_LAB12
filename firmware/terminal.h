@@ -15,6 +15,7 @@ int term_paused(void);
 void term_prompt(void);
 void term_render(unsigned start);
 void term_finish(int keep);
+void term_answer(const unsigned char *text, unsigned length, int streaming);
 void term_notice(const char *s);
 void term_overlay(int open);
 #endif

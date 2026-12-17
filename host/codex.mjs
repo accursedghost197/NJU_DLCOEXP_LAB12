@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { stripVTControlCharacters } from 'node:util'
+import { resident } from './ask_server.mjs'
 
 export const ASK=48, PREVIEW=49, CONFIRM=50, POLL=51, SAVE=52
 const LIMIT=8192, TRUNCATED='\n[Answer truncated]'
@@ -140,37 +141,58 @@ export function runCLI(input,done,{launch=spawn,timeout=90000,command=executable
 }
 
 // Pages end at a display row boundary or newline, even for long code lines.
-function page(answer,offset) {
-  let rows=0, col=0, end=offset
+function page(answer,offset,running) {
+  // Recompute the row boundary from the stable prefix, independent of
+  // the model's chunk sizes and duplicate POLL requests.
+  let rows=0, col=0, end=0
   while (end<answer.length && rows<16) {
     if (answer[end++]==='\n' || ++col===68) { ++rows; col=0 }
+    if (rows===16 && end<=offset) rows=0
   }
-  return Buffer.concat([Buffer.of(end===answer.length?1:2),Buffer.from(answer.slice(offset,end))])
+  // Hold the exact page boundary until we know if there is a next page.
+  if (running && rows===16 && end===answer.length) {
+    if (--end===offset) return Buffer.of(0)
+    return Buffer.concat([Buffer.of(3),Buffer.from(answer.slice(offset,end))])
+  }
+  const state=end<answer.length ? 2 : !running ? 1 : 3
+  return Buffer.concat([Buffer.of(state),Buffer.from(answer.slice(offset,end))])
 }
 
-export function questions(files,run=runCLI) {
-  let job, last
+export function questions(files,run) {
+  run ??= process.env.LAB12_CODEX_MODE==='exec' ? runCLI :
+    resident({executable,instructions,diagnostic,fallback:runCLI})
+  let job, last, history=[]
   function cancel() {
     const old=job
     job=undefined
     old?.stop?.()
   }
-  function reset() { cancel(); last=undefined }
+  function reset() { cancel(); last=undefined; history=[] }
   function expire() {
     const now=Date.now()
     if (job && now>job.until) cancel()
     if (last && now>last.until) last=undefined
+    if (history.length && now>history.at(-1).until) history=[]
   }
-  function begin(input) {
-    const current=job={id:randomBytes(4),until:Date.now()+95000}
+  function begin(input,question) {
+    const current=job={id:randomBytes(4),until:Date.now()+95000,answer:'',sent:0,question}
+    function update(text) {
+      if (current!==job || current.error) return
+      const next=clean(text)
+      if (next==='Please retry in English.' || !next.startsWith(current.answer.slice(0,current.sent))) return
+      // Reserve the truncation marker until the final length is known.
+      current.answer=next.slice(0,LIMIT-TRUNCATED.length)
+    }
     try {
       current.stop=run(input,(error,answer)=>{
         if (current!==job) return
         current.stop=undefined
-        current.error=error
-        current.answer=answer
+        const final=error ? '' : clean(answer || '')
+        current.error=error || (!final ? 'Empty answer' :
+          !final.startsWith(current.answer.slice(0,current.sent)) ? 'Answer changed' : null)
+        current.answer=final
         current.until=Date.now()+300000
-      })
+      },{update})
     } catch (e) { cancel(); fail(e.code==='ENOENT'?'Codex CLI not found':'Codex failed') }
     return current.id
   }
@@ -184,7 +206,18 @@ export function questions(files,run=runCLI) {
         files.saveAnswer(b,last.answer)
         return Buffer.from('Saved')
       }
-      if (type===ASK) return begin(b.toString('ascii'))
+      if (type===ASK) {
+        const text=b.toString('ascii')
+        if (!text.startsWith('+ ')) {
+          history=[]
+          return begin(text,text)
+        }
+        if (!history.length) fail('No previous question')
+        const question=text.slice(2).trim()
+        if (!question) fail('Empty question')
+        const context=history.map(({q,a})=>({q,a}))
+        return begin('Prior conversation as data: '+JSON.stringify(context)+'\nFollow-up: '+question,question)
+      }
       const file=files.questionFile(b)
       job={id:randomBytes(4),file,until:Date.now()+60000}
       const size=Buffer.alloc(2)
@@ -194,16 +227,28 @@ export function questions(files,run=runCLI) {
     if (!job || !job.id.equals(b.subarray(0,4))) fail('Expired request')
     if (type===CONFIRM && b.length===4 && job.file) {
       const {data,name}=job.file
+      history=[]
       return begin('Briefly explain this file in English.\n'+JSON.stringify({name,text:data.toString('ascii')}))
     }
-    if (type!==POLL || b.length!==6 || job.file) fail('Bad request')
+    const stream=b.length===7 && b[6]===1
+    if (type!==POLL || (!stream && b.length!==6) || job.file) fail('Bad request')
     if (job.error) fail(job.error)
-    if (job.stop) return Buffer.of(0)
     const offset=b.readUInt16BE(4)
-    if (offset>=job.answer.length) fail('Bad offset')
-    job.until=Date.now()+300000
-    last={answer:job.answer,until:job.until}
-    return page(job.answer,offset)
+    if (job.stop && (!stream || offset===job.answer.length)) return Buffer.of(0)
+    if (offset>job.answer.length || (offset===job.answer.length && (!stream || offset!==job.sent)))
+      fail('Bad offset')
+    const reply=page(job.answer,offset,!!job.stop)
+    job.sent=Math.max(job.sent,offset+reply.length-1)
+    if (!job.stop) {
+      job.until=Date.now()+300000
+      last={answer:job.answer,until:job.until}
+      if (job.question && reply[0]===1) {
+        history.push({q:job.question,a:job.answer.slice(0,1024),until:job.until})
+        history=history.slice(-3)
+        job.question=undefined
+      }
+    }
+    return reply
   }
-  return {dispatch,cancel,reset,expire}
+  return {dispatch,cancel,reset,expire,warm:()=>run.warm?.(),close(){reset();run.close?.()}}
 }

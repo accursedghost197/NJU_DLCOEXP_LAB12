@@ -3,6 +3,7 @@
 
 enum { WIDTH=68, ROWS=29, RING=127, TITLE_ROW=127 };
 static unsigned oldest, last, top, column, prompt, drawn;
+static unsigned answer_col;
 static unsigned char wrapped[RING];
 static int browsing, notice;
 struct point { unsigned row, col; };
@@ -122,6 +123,7 @@ void term_prompt(void) {
 }
 
 void term_finish(int keep) {
+    answer_col=0;
     if (keep) {
         if (edit.anchor != edit.pos) { edit.anchor = edit.pos; term_render(0); }
         term_newline();
@@ -133,6 +135,21 @@ void term_finish(int keep) {
         clear(physical(last));
         column = 0;
     }
+}
+
+// The live prompt stays below a partial line. Any intervening submission
+// clears answer_col, so an unrelated local result can never be overwritten.
+void term_answer(const unsigned char *text,unsigned length,int streaming) {
+    unsigned resume=answer_col;
+    term_finish(0);
+    if (resume && last) { --last; column=resume; }
+    for (unsigned i=0;i<length;++i) {
+        if (text[i]=='\n') term_newline();
+        else term_put(text[i],RESULT);
+    }
+    if (streaming) answer_col=column;
+    if (column) term_newline();
+    term_prompt();
 }
 
 int key_poll(unsigned *event) {

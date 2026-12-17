@@ -19,8 +19,8 @@ const file=path.join(dir,'demo.cpp'), saved=path.join(dir,'notes','fib.txt')
 const board=dgram.createSocket('udp4')
 let socket, sid=0, seq=0
 const jobs=[]
-function simulate(prompt,done) {
-  const job={prompt,done}
+function simulate(prompt,done,{update}) {
+  const job={prompt,done,update}
   jobs.push(job)
   return ()=>{job.cancelled=true}
 }
@@ -120,6 +120,33 @@ async function udp(files) {
   await rpc(STATUS)
   assert.ok(jobs[3].cancelled)
   await rpc(SAVE,'fib.txt','No answer')
+  const first=await rpc(ASK,'Who are you?')
+  const stream=(ticket,n)=>rpc(POLL,Buffer.concat([ticket,Buffer.of(n>>8,n&255,1)]))
+  jobs[4].update('I am')
+  assert.deepEqual(await poll(first),Buffer.of(0)) // legacy board
+  assert.deepEqual(await stream(first,0),Buffer.from('\x03I am'))
+  assert.deepEqual(await stream(first,4),Buffer.of(0))
+  const page='I am'+'a'.repeat(1084)
+  jobs[4].update(page)
+  const part=await stream(first,4)
+  assert.equal(part[0],3)
+  assert.equal(part.length,1084)
+  jobs[4].update(page+' here')
+  assert.deepEqual(await stream(first,1087),Buffer.from('\x02a'))
+  assert.deepEqual(await stream(first,1088),Buffer.from('\x03 here'))
+  jobs[4].done(null,page+' here')
+  assert.deepEqual(await stream(first,1093),Buffer.of(1))
+  const next=await rpc(ASK,'+ Explain')
+  assert.match(jobs[5].prompt,/Who are you\?/)
+  jobs[5].done(null,'OK')
+  assert.equal(await read(next),'OK')
+  const fileRequest=await rpc(PREVIEW,'/demo.cpp')
+  const fileJob=await rpc(CONFIRM,fileRequest.subarray(0,4))
+  assert.doesNotMatch(jobs[6].prompt,/Who are you/)
+  jobs[6].done(null,'file reply')
+  await read(fileJob)
+  await rpc(ASK,'+ Continue','No previous question')
+  console.log('PASS live chunks, legacy polling, page boundary, history and file isolation')
   console.log('PASS UDP replay, busy, pagination, save, snapshot consent, cancel, late reply, offline files and reset')
 }
 

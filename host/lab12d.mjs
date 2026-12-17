@@ -152,7 +152,8 @@ export function listen(loopback = false, files = loopback ? null : filesystem(),
   })
   if (files) {
     const timer = setInterval(()=>{ files.expire(); media.expire(); qa.expire() },1000).unref()
-    socket.once('close', () => { clearInterval(timer); apps.cancel(); qa.reset(); media.cancel(); pixels.close(); files.cancel() })
+    if (!loopback) socket.once('listening',()=>qa.warm())
+    socket.once('close', () => { clearInterval(timer); apps.cancel(); qa.close(); media.cancel(); pixels.close(); files.cancel() })
   }
   if (!pixels) socket.bind(CONTROL, address)
   return { socket, stats: server.stats }
