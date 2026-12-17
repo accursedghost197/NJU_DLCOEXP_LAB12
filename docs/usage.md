@@ -1,18 +1,18 @@
-# Lab 12 · RC1 建议使用说明
+# Lab 12 · 流式问答版使用说明
 
 [工程首页](../README.md) · [配套位流](../build/lab12_top.bit) · [主机服务](../host/lab12d.mjs)
 
-建议第一次演示按下文顺序操作。先把 SW1 拨到 0，最后再测试自动引导。所有代码、位流和主机服务请使用同一个 `lab12-rc1` 版本。
+先把 SW1 拨到 0，最后再测试自动引导。当前版本为本地分支 `feature/ask-stream`，请从同一份工程取主机服务和位流。
 
-从 GitHub 首次获取时可在 PowerShell 中运行以下命令。已有工作目录时，直接在仓库中选择 `fix/lab12-rc1` 分支即可。
+**从 RC1 升级**　先保存板上草稿和重要回答。准备切换时停止旧的 lab12d，在仓库根目录启动新版。若旧版在后台运行，先核对进程号和命令行，只结束对应的 lab12d。服务重启后执行 `net connect`。可以先保留旧位流体验主机优化，回答仍整页显示。要看流式追加，请再加载本目录的新版位流。新版位流的轮询消息多一个字节，需要新版服务。
 
 ```powershell
-git clone --branch fix/lab12-rc1 https://github.com/accursedghost197/NJU_DLCOEXP_LAB12.git
-Set-Location NJU_DLCOEXP_LAB12
 Get-FileHash build/lab12_top.bit -Algorithm SHA256
+node host/codex.mjs --check
+node host/lab12d.mjs
 ```
 
-RC1 位流的 SHA-256 为 `0A3CC5F1813E2458853FF3097B5BB29E89AE74D412CCEF7B06169859DB167900`。
+当前位流的 SHA-256 为 `D45665C2330E8A370E1E5E2EF729C0FFA58439199E03D38EED3E55D76F83DE76`。服务只需启动一次，等到 `[ask] ready` 后再测首个问题。首次预热可能仍有网络请求。
 
 ## 1. 先确认离线终端
 
@@ -83,7 +83,7 @@ net test 1000
 
 1. **文件互通**　执行 `cd /`、`ls`、`edit notes/demo.txt`，输入短文本或粘贴之前的 144。按 Ctrl+S，看到 Saved 后按 Esc。用 `cat notes/demo.txt` 回读，同时在笔记本核对文件。编辑上限 2 KiB。出现 CONFLICT 时保留草稿，避免复位。提交确认丢失时先核对磁盘内容。详见 [M3](m3.md)。
 2. **媒体播放**　依次输入 `view media/test.png`、`play media/demo.gif`、`play 20 media/clip.mp4`。图片按 Esc 返回，视频空格暂停或继续。完整播放 60 秒后执行 `net stats`，20 fps 的实板目标为至少 1,140 帧。详见 [M4](m4.md)。
-3. **英文问答**　输入 `ask Why is fib 12 equal to 144?`，等待时可运行 `fib 12`，空格翻页。`asksave fib.txt` 新建 `/notes/fib.txt`，同名时换文件名。`askfile src/demo.cpp` 会先展示路径与字节数，只有按 Y 才会发送文件。按 N 放弃。详见 [M5](m5.md)。
+3. **英文问答**　输入 `ask Why is fib 12 equal to 144?`，等待时可运行 `fib 12`，空格翻页。回答完成后用 `ask + Show the previous two terms` 追问。普通 `ask` 开始新话题。`asksave fib.txt` 新建 `/notes/fib.txt`，同名时换文件名。`askfile src/demo.cpp` 会先展示路径与字节数，只有按 Y 才会发送文件。按 N 放弃。详见 [M5](m5.md)。
 4. **拔线执行 C++**　先 `build demo`，再 `load demo`。核对镜像号一致并看到 `Loaded, CRC OK` 后拔网线，再 `run demo`。原始示例应输出 `fib(12) = 144` 和 `Exit 0`。接回网线，修改 `src/demo.cpp` 后先重新 `build demo` 再 `netboot demo`。详见 [M6](m6.md)。
 5. **恢复能力**　执行 `netboot loop`，约 5 秒后应看到 App watchdog。将 SW1 置 1 后用 SW0 复位，测试自动引导。停止主机服务并再次复位，确认超时后仍可使用 hello。结束时恢复 SW1=0，PowerShell 中按 Ctrl+C 停止主机服务。
 
@@ -97,7 +97,7 @@ net test 1000
 | 彩条正常但没有媒体画面 | 先用 ls media 核对文件，再检查 FFmpeg、UDP 4013 和 net stats。解码停滞会自动退出 |
 | C++ 版本未变化或编译失败 | 核对同级共享目录的源码、服务进程和 WSL 工具链。netboot 优先使用最近成功构建的缓存 |
 
-## 5. RC1 离线检查与实测边界
+## 5. 离线检查与实测边界
 
 在工程根目录串行运行以下命令。UDP 测试使用本机回环，问答测试默认不提交在线问题。
 
@@ -106,11 +106,12 @@ node host/tests/recovery_test.mjs
 node host/tests/fake_board.mjs
 node host/tests/files_test.mjs
 node host/tests/ask_test.mjs
+node host/tests/ask_server_test.mjs
 node host/tests/build_test.mjs
 node host/tests/media_test.mjs --minute
 ```
 
-固件和 Vivado 仿真与构建命令见 [M6 验证步骤](m6.md)。RC1 重新构建的位流使用 3,329 LUT、2,624 寄存器、49/135 BRAM 和 0 DSP。建立余量 +0.479 ns，保持余量 +0.025 ns。固件指令 25,804 B，常量 3,064 B，BSS 7,548 B，数据 RAM 剩余 5,772 B 含栈。
+固件和 Vivado 仿真与构建命令见 [M6 验证步骤](m6.md)。新版位流使用 3,329 LUT、2,624 寄存器、49/135 BRAM 和 0 DSP。建立余量 +0.479 ns，保持余量 +0.025 ns。固件指令 26,528 B，常量 3,084 B，BSS 7,560 B，数据 RAM 剩余 5,740 B 含栈。
 
 7 组 C 测试、XSim 完整系统和 BOOT_ONLY 仿真均通过。新增用例覆盖键盘断帧后 3/3 个按键恢复、取消重试、旧请求重放、序号回绕、解码停滞及模拟 19 秒冷编译后的独立下载时限。
 
