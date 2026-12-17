@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import dgram from 'node:dgram'
 import { listen, service, HELLO, CONTROL, STATUS, CANCEL, encode, decode } from '../lab12d.mjs'
-import { ASK, PREVIEW, CONFIRM, POLL, SAVE, questions, runCLI, clean } from '../codex.mjs'
+import { ASK, PREVIEW, CONFIRM, POLL, SAVE, questions, runCLI, clean, windowsCLI } from '../codex.mjs'
 import { filesystem, LIST } from '../files.mjs'
 
 const live=process.argv.includes('--live')
@@ -124,6 +124,15 @@ async function udp(files) {
 }
 
 async function runner() {
+  const app='C:\\Program Files\\WindowsApps\\OpenAI.Codex_test\\app\\resources\\codex.exe'
+  const cli='C:\\Tools\\codex.exe'
+  const present=file=>file===app || file===cli
+  assert.equal(windowsCLI({PATH:'C:\\Windows'},present,()=>app),app)
+  assert.equal(windowsCLI({PATH:';"C:\\Tools"'},present,()=>app),cli)
+  assert.equal(windowsCLI({PATH:'C:\\Tools',LAB12_CODEX_EXE:app},present),app)
+  assert.equal(windowsCLI({LAB12_CODEX_EXE:'relative.exe'},present,()=>app),null)
+  assert.equal(windowsCLI({},present,()=>''),null)
+  assert.throws(()=>runCLI('test',()=>{},{command:null}),{code:'ENOENT'})
   assert.equal(clean('\x1b[31m“hi”\x1b[0m\t—…\r\nok\x00'),'"hi"    -...\nok')
   assert.equal(clean('hello 世界'),'Please retry in English.')
   const input='question & | $(echo test)'
@@ -131,8 +140,10 @@ async function runner() {
     let child,exit,stop
     const result=await new Promise(resolve=>{
       stop=runCLI(input,(error,value)=>resolve(error||value),{
+        command:app,
         timeout:mode==='timeout'?100:4000,
         launch(cmd,args,options) {
+          assert.equal(cmd,app)
           assert.ok(!options.shell && args.includes('read-only') && args.at(-1)==='-')
           assert.ok(!args.join(' ').includes(input))
           assert.deepEqual(fs.readdirSync(options.cwd),[])

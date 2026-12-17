@@ -48,12 +48,13 @@ node --version
 ffmpeg -version
 node host/make_media.mjs
 node host/build.mjs
-codex login status
+node host/codex.mjs --check
 ```
 
 - 媒体使用 FFmpeg，建议采用已测的 8.1.2。生成脚本补齐测试 PNG、GIF 和 60 秒视频。
 - C++ 使用 WSL 发行版 Ubuntu 和 RV32I 交叉工具链，安装位置与依赖见 [M6](m6.md)。自检会编译三个示例。运行服务后仍需在板端执行 build 才会更新服务进程的镜像缓存。
 - 只有真实 Codex 问答需要笔记本的互联网连接和 CLI 登录。仅使用可信文件，问答及终端输出采用英文 ASCII。
+- 看到 `Exec OK` 和 `Login OK` 表示 CLI 能启动且已登录。自检不发在线问题。若出现 `Codex CLI not found`，请按 [M5 排查说明](m5.md) 指定可执行文件。修改主机代码或环境变量后，重启服务，在板端用 `net connect` 重连。
 
 ### 接线后再启动服务
 

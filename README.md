@@ -12,7 +12,7 @@
 
 播放媒体需要笔记本上的 FFmpeg。可先运行 `node host/make_media.mjs` 生成测试素材，再在板端用 `view media/test.png` 和 `play media/clip.mp4` 验收。`bars` 可离线测试 VGA。
 
-使用问答前，在启动服务的终端运行 `codex login status` 确认笔记本已登录。用 `node host/tests/ask_test.mjs` 做离线测试，追加 `--live` 可通过本机 UDP 回环提交一个固定的英文问题。仅在可信直连网口上启动服务。
+使用问答前，在启动服务的终端运行 `node host/codex.mjs --check` 检查 CLI 路径、版本与登录状态。Windows 支持自动查找 Codex 桌面应用内置的 CLI。用 `node host/tests/ask_test.mjs` 做离线测试，追加 `--live` 可通过本机 UDP 回环提交一个固定的英文问题。仅在可信直连网口上启动服务。
 
 网络引导使用 [C++ SDK](apps/sdk/) 和笔记本上的 RV32I 裸机工具链。Windows 主机使用 WSL 的 Ubuntu。先运行 `node host/build.mjs` 检查交叉编译器，再按 [M6 演示步骤](docs/m6.md) 启动服务。板端执行 `build demo` 和 `load demo`，确认 CRC 通过后，即可拔掉网线并执行 `run demo`。
 

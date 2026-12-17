@@ -1,6 +1,7 @@
-import { spawn } from 'node:child_process'
-import { mkdtempSync, rmdirSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { mkdtempSync, rmdirSync, statSync } from 'node:fs'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { stripVTControlCharacters } from 'node:util'
 
@@ -19,6 +20,65 @@ const flags=['exec','--ephemeral','--sandbox','read-only','--ignore-user-config'
     .flatMap(name=>['--disable',name]),'-']
 
 function fail(reason) { throw Object.assign(new Error(reason),{reason}) }
+
+// Windows Store installs expose the bundled CLI to the desktop app, but
+// usually not to a separate PowerShell window. Query the current user's
+// package instead of hard-coding a versioned WindowsApps directory.
+function desktopCLI() {
+  const shell=path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe')
+  const script=[
+    "$ErrorActionPreference='Stop'",
+    '[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)',
+    '$app=Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1',
+    "if ($app.InstallLocation) { Join-Path $app.InstallLocation 'app\\resources\\codex.exe' }"
+  ].join('\n')
+  try {
+    return execFileSync(shell,['-NoProfile','-NonInteractive','-Command',script],{
+      windowsHide:true,timeout:4000,encoding:'utf8',stdio:['ignore','pipe','ignore']
+    }).trim()
+  } catch { return '' }
+}
+function isFile(file) {
+  try { return statSync(file).isFile() } catch { return false }
+}
+export function windowsCLI(env,exists=isFile,desktop=desktopCLI) {
+  const valid=file=>path.win32.isAbsolute(file) && /\.exe$/i.test(file) && exists(file)
+  if (env.LAB12_CODEX_EXE) return valid(env.LAB12_CODEX_EXE) ? env.LAB12_CODEX_EXE : null
+  for (const dir of (env.PATH || '').split(';')) {
+    const file=path.win32.join(dir.replace(/^"|"$/g,''),'codex.exe')
+    if (valid(file)) return file
+  }
+  const file=desktop()
+  return valid(file) ? file:null
+}
+let cachedCLI
+function executable() {
+  if (process.platform!=='win32') return 'codex'
+  if (!cachedCLI || !isFile(cachedCLI)) cachedCLI=windowsCLI(process.env)
+  return cachedCLI
+}
+
+// Local diagnostics only. No question, shared files or UDP ports involved.
+function checkCLI() {
+  const cmd=executable()
+  if (!cmd) {
+    console.error('Codex CLI not found. Set LAB12_CODEX_EXE to the full path of codex.exe.')
+    return 1
+  }
+  console.log('Codex executable:',cmd)
+  for (const args of [['--version'],[...flags.slice(0,-1),'--help'],['login','status']]) {
+    const result=spawnSync(cmd,args,{windowsHide:true,timeout:10000,encoding:'utf8'})
+    if (result.status!==0) {
+      console.error('Codex check failed:',args[0],result.error?.code || diagnostic(result.stderr || ''))
+      return 1
+    }
+    console.log(args[0]==='--version' ? result.stdout.trim() : args[0]==='login' ? 'Login OK':'Exec OK')
+  }
+  return 0
+}
+if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url && process.argv[2]==='--check')
+  process.exitCode=checkCLI()
+
 export function clean(text,overflow=false) {
   const output=stripVTControlCharacters(text)
     .replace(/\r\n?/g,'\n').replace(/\t/g,'    ')
@@ -41,14 +101,15 @@ function diagnostic(stderr) {
 
 // Only stdin varies. Start in a new empty directory outside the repo and share.
 // Keep stderr local and bounded. Never relay CLI progress, paths or credentials.
-export function runCLI(input,done,{launch=spawn,timeout=90000}={}) {
+export function runCLI(input,done,{launch=spawn,timeout=90000,command=executable()}={}) {
+  if (!command) throw Object.assign(new Error('Codex CLI not found'),{code:'ENOENT'})
   const cwd=mkdtempSync(fileURLToPath(new URL('../../lab12-ask-',import.meta.url)))
   function cleanup() {
     try { rmdirSync(cwd) } catch { console.warn('Nonempty Codex working directory:',cwd) }
   }
   let child
   try {
-    child=launch(process.platform==='win32'?'codex.exe':'codex',flags,{
+    child=launch(command,flags,{
       cwd,windowsHide:true,shell:false,stdio:['pipe','pipe','pipe']
     })
   } catch (e) { cleanup(); throw e }
