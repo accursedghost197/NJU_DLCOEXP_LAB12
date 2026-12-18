@@ -1,7 +1,7 @@
 // Run with Node.js 22.2+. No external packages or administrator rights needed.
 import { filesystem, share, CD, FETCH } from './files.mjs'
 import { player, START, HOLD } from './media.mjs'
-import { questions, ASK, SAVE } from './codex.mjs'
+import { questions, ASK, APPLY } from './codex.mjs'
 import { builds, BUILD, BOOT } from './build.mjs'
 import dgram from 'node:dgram'
 import { randomInt } from 'node:crypto'
@@ -86,7 +86,7 @@ export function service(files,media,qa,apps) {
     // One in-flight RPC. Compare all uncached IDs in serial-number order.
     if (latest && ((m.id-latest)|0)<=0) return reject()
     const application=m.type>=BUILD && m.type<=BOOT
-    const question=m.type>=ASK && m.type<=SAVE
+    const question=m.type>=ASK && m.type<=APPLY
     let data, flags = 2
     switch (m.type) {
       case ECHO: data = m.data; break

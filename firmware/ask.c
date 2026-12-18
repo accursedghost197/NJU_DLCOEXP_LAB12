@@ -5,8 +5,8 @@
 #include "terminal.h"
 
 // A job owns the shared RPC buffer, but never blocks local command input.
-enum { ASK=48, PREVIEW, CONFIRM, POLL, SAVE };
-enum { IDLE, REQUEST, REVIEW, DELAY, MORE };
+enum { ASK=48, PREVIEW, CONFIRM, POLL, SAVE, APPLY };
+enum { IDLE, REQUEST, REVIEW, DELAY, MORE, CHANGES };
 static unsigned phase, request, due, offset;
 static unsigned started, last_tick;
 static unsigned char ticket[4];
@@ -33,6 +33,8 @@ static void elapsed(int done) {
 }
 static void status(void) {
     if (phase==REVIEW) term_notice("Y: send  N: cancel");
+    else if (phase==CHANGES) term_notice("Y: apply  N: discard");
+    else if (request==APPLY) term_notice("Applying changes...");
     else if (phase==MORE) term_notice("Space: more  Esc: quit");
     else if (request==SAVE) term_notice("Saving...");
     else if (request==PREVIEW) term_notice("Checking file...");
@@ -59,7 +61,7 @@ static void send_ticket(unsigned type) {
     for (unsigned i=0;i<4;++i) net_data[i]=ticket[i];
     net_data[4]=offset>>8;
     net_data[5]=offset;
-    net_data[6]=1; // advertise automatic continuation, legacy clients send six bytes
+    net_data[6]=3; // bit 0: streaming, bit 1: explicit approval of staged changes
     if (!net_file_request(type,type==POLL?7:4)) { finish("Offline"); return; }
     request=type;
     phase=REQUEST;
@@ -105,11 +107,17 @@ int ask_command(const char *cmd,const char *arg) {
 int ask_key(unsigned event) {
     if (!phase) return 0;
     unsigned k=event&255;
-    if (k==ESC || ((event&CTRL) && (k|32)=='c' && edit.pos==edit.anchor)) {
+    if (request==APPLY) { status(); return 1; }
+    if (k==ESC || ((event&CTRL) && (k|32)=='c' && (phase==CHANGES || edit.pos==edit.anchor))) {
         ask_cancel();
         return 1;
     }
     status();
+    if (phase==CHANGES) {
+        if (!(event&CTRL) && (k|32)=='y') send_ticket(APPLY);
+        else if ((k|32)=='n') ask_cancel();
+        return 1;
+    }
     if (phase==REVIEW) {
         if (!(event&CTRL) && (k|32)=='y') { started=MILLIS; send_ticket(CONFIRM); }
         else if ((k|32)=='n') ask_cancel();
@@ -128,7 +136,7 @@ static int printable(unsigned from,int lines) {
 }
 void ask_poll(void) {
     if (!phase || term_paused()) return;
-    if ((phase==REQUEST || phase==DELAY) && request!=PREVIEW && request!=SAVE &&
+    if ((phase==REQUEST || phase==DELAY) && request!=PREVIEW && request!=SAVE && request!=APPLY &&
         MILLIS-last_tick>=200) elapsed(0);
     if (phase==DELAY && (int32_t)(MILLIS-due)>=0) send_ticket(POLL);
     if (phase!=REQUEST) return;
@@ -136,7 +144,8 @@ void ask_poll(void) {
     if (!result) return;
     if (result<0) {
         const char *error=(const char *)net_data;
-        if (same(error,"Link down") || same(error,"Timeout")) error="Offline";
+        if (same(error,"Link down") || same(error,"Timeout"))
+            error=request==APPLY ? "Check files before retry":"Offline";
         else if (!net_length || !printable(0,0)) error="Bad reply";
         finish(error);
         return;
@@ -162,18 +171,24 @@ void ask_poll(void) {
         return;
     }
     if (request==SAVE) { finish(0); term_notice("Saved to notes/"); return; }
+    if (request==APPLY) {
+        if (net_length!=1 || net_data[0]!=1) finish("Check files before retry");
+        else { finish(0); term_notice("Changes saved"); }
+        return;
+    }
     if (net_length==1 && !net_data[0]) {
         due=MILLIS+100;
         phase=DELAY;
         return;
     }
-    if (!net_length || net_data[0]<1 || net_data[0]>3 ||
+    if (!net_length || net_data[0]<1 || net_data[0]>4 ||
         (net_length==1 && (net_data[0]!=1 || !offset)) ||
-        offset+net_length-1>8192 || !printable(1,1)) { finish("Bad answer"); return; }
+        offset+net_length-1>18432 || !printable(1,1)) { finish("Bad answer"); return; }
     // Only draw glyphs. Never send reply bytes to editor_key or execute().
     term_answer(net_data+1,net_length-1,net_data[0]==3);
     offset+=net_length-1;
-    if (net_data[0]==3) { phase=DELAY; due=MILLIS+80; status(); }
+    if (net_data[0]==4) { phase=CHANGES; status(); }
+    else if (net_data[0]==3) { phase=DELAY; due=MILLIS+80; status(); }
     else if (net_data[0]==2) { phase=MORE; status(); }
     else { finish(0); elapsed(1); }
 }

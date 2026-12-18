@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import dgram from 'node:dgram'
 import { listen, service, HELLO, CONTROL, STATUS, CANCEL, encode, decode } from '../lab12d.mjs'
-import { ASK, PREVIEW, CONFIRM, POLL, SAVE, questions, runCLI, clean, windowsCLI } from '../codex.mjs'
+import { ASK, PREVIEW, CONFIRM, POLL, SAVE, APPLY, questions, runCLI, clean, windowsCLI } from '../codex.mjs'
 import { filesystem, LIST } from '../files.mjs'
 
 const live=process.argv.includes('--live')
@@ -19,8 +19,8 @@ const file=path.join(dir,'demo.cpp'), saved=path.join(dir,'notes','fib.txt')
 const board=dgram.createSocket('udp4')
 let socket, sid=0, seq=0
 const jobs=[]
-function simulate(prompt,done,{update}) {
-  const job={prompt,done,update}
+function simulate(prompt,done,{update,agent}) {
+  const job={prompt,done,update,agent}
   jobs.push(job)
   return ()=>{job.cancelled=true}
 }
@@ -186,6 +186,49 @@ async function udp(files) {
   await cancel()
   await rpc(SAVE,'fib.txt','No answer')
   console.log('PASS no stale saves after failed, cancelled, unread or preview-only questions')
+  const stage=async()=>{
+    const id=await askAt('/','edit demo.cpp')
+    const j=jobs.at(-1)
+    j.agent.invoke('read_text',{path:'demo.cpp'})
+    j.agent.invoke('write_text',{path:'demo.cpp',text:'accepted'})
+    return {id,j}
+  }
+  const review=id=>rpc(POLL,Buffer.concat([id,Buffer.of(0,0,3)]))
+  const before=fs.readFileSync(file,'ascii')
+  const rejected=await stage()
+  rejected.j.done(null,'Proposed')
+  await rpc(APPLY,rejected.id,'No pending changes')
+  const prompt=await review(rejected.id)
+  assert.equal(prompt[0],4)
+  assert.match(prompt.toString(),/Edit \/demo.cpp/)
+  await cancel()
+  await rpc(APPLY,rejected.id,'Expired request')
+  await rpc(SAVE,'fib.txt','No answer')
+  const failedEdit=await stage()
+  failedEdit.j.done('Offline')
+  await poll(failedEdit.id,0,'Offline')
+  const old=await stage()
+  old.j.done(null,'Proposed')
+  await poll(old.id,0,'Update bit for edits')
+  const disconnected=await stage()
+  disconnected.j.done(null,'Proposed')
+  await review(disconnected.id)
+  sid=0
+  await rpc(HELLO)
+  await rpc(STATUS)
+  await rpc(APPLY,disconnected.id,'Expired request')
+  assert.equal(fs.readFileSync(file,'ascii'),before)
+  const approved=await stage()
+  approved.j.done(null,'Proposed')
+  assert.equal((await review(approved.id))[0],4)
+  assert.equal(fs.readFileSync(file,'ascii'),before)
+  assert.deepEqual(await rpc(APPLY,approved.id),Buffer.of(1))
+  assert.equal(fs.readFileSync(file,'ascii'),'accepted')
+  fs.writeFileSync(file,'local edit')
+  assert.deepEqual(await rpc(APPLY,approved.id,null,seq),Buffer.of(1))
+  assert.equal(fs.readFileSync(file,'ascii'),'local edit')
+  await rpc(APPLY,approved.id,'Expired request')
+  console.log('PASS staged edits, cancellation, failed turns, old board, reconnect, explicit approval and replay')
   console.log('PASS live chunks, legacy polling, page boundary, history and file isolation')
   console.log('PASS UDP replay, busy, pagination, save, snapshot consent, cancel, late reply, offline files and reset')
 }

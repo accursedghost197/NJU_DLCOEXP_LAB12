@@ -8,8 +8,8 @@ export const model='gpt-6.3-astra', effort='low'
 const tools=[
   ['list_dir','List names in a relative directory. Use . for the current directory.'],
   ['read_text','Read one ASCII text file up to 16384 bytes.'],
-  ['make_dir','Create a new directory under an existing directory.'],
-  ['write_text','Save a file via the writable terminal service. Create or replace up to 16384 ASCII bytes. Read existing files this turn first. Provide complete text.']
+  ['make_dir','Stage a new directory under an existing or staged directory.'],
+  ['write_text','Stage a file via the writable terminal service. Create or replace up to 16384 ASCII bytes. Read existing files this turn first. Provide complete text.']
 ].map(([name,description])=>{
   const properties={path:{type:'string',description:'Relative path within the current terminal directory'}}
   if (name==='write_text') properties.text={type:'string'}

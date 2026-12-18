@@ -58,7 +58,7 @@ export function filesystem(directory = share) {
     return names.get(name)
   }
 
-  function resolve(raw, missing = false, cd = false) {
+  function resolve(raw, missing = false, cd = false, batch) {
     requireThat(raw.length && raw.length <= 255 && printable(raw), 'DENIED')
     const virtual = raw.toString('ascii')
     requireThat(virtual.startsWith('/') && !virtual.includes('//'), 'DENIED')
@@ -79,6 +79,10 @@ export function filesystem(directory = share) {
     for (let i=0; i<=parts.length; ++i) {
       if (i) file = path.join(file, parts[i-1])
       stat = fs.lstatSync(file, {throwIfNoEntry:false})
+      if (batch?.dirs?.has(file)) {
+        requireThat(!stat,'CONFLICT')
+        continue
+      }
       if (!stat && missing && i && i === parts.length) break
       if (!stat) fail('NOT FOUND')
       requireThat(!stat.isSymbolicLink() && (stat.isDirectory() || (stat.isFile() && stat.nlink===1)), 'DENIED')
@@ -87,7 +91,8 @@ export function filesystem(directory = share) {
       if (i<parts.length && !stat.isDirectory()) fail('NOT A DIRECTORY')
       checked.push(file)
     }
-    checkAttributes(checked)
+    if (batch?.collect) checked.forEach(p=>batch.collect.add(p))
+    else if (!batch?.validated || checked.some(p=>!batch.validated.has(p))) checkAttributes(checked)
     const normalized = '/' + parts.map(nameFor).join('/')
     requireThat(normalized.length<=255, 'PATH TOO LONG')
     return {file, stat, normalized}
@@ -117,13 +122,13 @@ export function filesystem(directory = share) {
   }
 
   // Shared by the editor and the agent. Never replace an unread version.
-  function store(raw,data,ver,limit) {
-    const target=resolve(raw,true)
+  function store(raw,data,ver,limit,batch) {
+    const target=resolve(raw,true,false,batch)
     const temp=path.join(path.dirname(target.file),'.lab12-'+randomBytes(16).toString('hex'))
     const fd=fs.openSync(temp,'wx',0o600)
     try {
       try { fs.writeFileSync(fd,data); fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
-      const latest=resolve(raw,true)
+      const latest=resolve(raw,true,false,batch)
       requireThat(latest.file===target.file && inspect(latest,limit).ver.equals(ver),'CONFLICT')
       if (latest.stat) fs.renameSync(temp,latest.file)
       else fs.linkSync(temp,latest.file)
@@ -142,31 +147,39 @@ export function filesystem(directory = share) {
     requireThat(cwd.startsWith('/') && /^[ -~]+$/.test(cwd) && cwd.length<=255,'DENIED')
     if (cwd!=='/') cwd.slice(1).split('/').forEach(checkSegment)
     const base=cwd==='/' ? '' : cwd
-    const limit=16384, seen=new Map()
-    let calls=0
+    const limit=16384, seen=new Map(), pending=new Map(), dirs=new Set()
+    let calls=0, closed=false
     function invoke(tool,args) {
+      requireThat(!closed,'EXPIRED')
       requireThat(++calls<=32,'TOOL LIMIT')
       const name=args?.path
       requireThat(typeof name==='string' && /^[ -~]+$/.test(name),'DENIED')
       const parts=name==='.' && tool==='list_dir' ? [] : name.split('/')
       parts.forEach(checkSegment)
       const raw=Buffer.from(parts.length ? base+'/'+name : cwd)
-      const entry=resolve(raw,tool==='write_text' || tool==='make_dir')
+      const staged=pending.get(name)
+      const entry=resolve(raw,!!staged || tool==='write_text' || tool==='make_dir',false,{dirs})
       requireThat(entry.normalized===raw.toString(),'DENIED')
       if (tool==='list_dir') {
-        requireThat(entry.stat.isDirectory(),'NOT A DIRECTORY')
-        const names=fs.readdirSync(entry.file,{withFileTypes:true})
+        requireThat(staged?.dir || entry.stat?.isDirectory(),'NOT A DIRECTORY')
+        const names=staged ? [] : fs.readdirSync(entry.file,{withFileTypes:true})
           .filter(d=>safeName(d.name) && !d.name.startsWith('.') && (d.isFile() || d.isDirectory()))
-          .sort((a,b)=>a.name.localeCompare(b.name,'en'))
-        return {entries:names.slice(0,256).map(d=>nameFor(d.name)+(d.isDirectory()?'/':'')),
-          more:names.length>256}
+          .map(d=>nameFor(d.name)+(d.isDirectory()?'/':''))
+        for (const [key,change] of pending) {
+          if (path.posix.dirname(key)===name) names.push(path.posix.basename(key)+(change.dir?'/':''))
+        }
+        const entries=[...new Set(names)].sort((a,b)=>a.localeCompare(b,'en'))
+        return {entries:entries.slice(0,256),more:entries.length>256}
       }
       if (tool==='make_dir') {
-        requireThat(!entry.stat,'EXISTS')
-        fs.mkdirSync(entry.file,{mode:0o700})
-        return {created:name}
+        requireThat(!entry.stat && !staged,'EXISTS')
+        dirs.add(entry.file)
+        pending.set(name,{raw,dir:true})
+        return {staged:name}
       }
+      requireThat(!staged?.dir,'IS A DIRECTORY')
       if (tool==='read_text') {
+        if (staged) return {path:name,text:staged.data.toString('ascii')}
         const {data,ver}=inspect(entry,limit)
         seen.set(name,ver)
         return {path:name,text:data.toString('ascii')}
@@ -175,10 +188,77 @@ export function filesystem(directory = share) {
       const data=Buffer.from(args.text)
       requireThat(data.length<=limit && text(data),'ASCII ONLY, MAX 16384 BYTES')
       requireThat(!entry.stat || seen.has(name),'READ FILE BEFORE REPLACING')
-      seen.set(name,store(raw,data,seen.get(name) || zero,limit))
-      return {saved:name,bytes:data.length}
+      const ver=staged?.ver || seen.get(name) || zero
+      requireThat(inspect(entry,limit).ver.equals(ver),'CONFLICT')
+      pending.set(name,{raw,data,ver})
+      return {staged:name,bytes:data.length}
     }
-    return {cwd,invoke}
+    function review() {
+      closed=true
+      if (!pending.size) return ''
+      const lines=['Pending changes:']
+      for (const {raw,dir,data,ver} of pending.values()) {
+        const action=dir ? 'Mkdir' : ver.equals(zero) ? 'New' : 'Edit'
+        lines.push(action+' '+raw+(dir ? '/' : ' ('+data.length+' B)'))
+      }
+      return '\n'+lines.join('\n')
+    }
+    function discard() {
+      closed=true
+      pending.clear()
+      seen.clear()
+      dirs.clear()
+    }
+    function apply() {
+      requireThat(closed && pending.size,'NO CHANGES')
+      // Validate the entire plan before changing the first file. Batch the
+      // Windows attribute check so a large plan fits the board RPC timeout.
+      const collect=new Set(), undo=[]
+      const batch={validated:collect}
+      try {
+        for (const change of pending.values()) {
+          const entry=resolve(change.raw,true,false,{dirs,collect})
+          change.file=entry.file
+        }
+        checkAttributes([...collect])
+        for (const change of pending.values()) {
+          const entry=resolve(change.raw,true,false,{dirs,validated:collect})
+          if (change.dir) continue
+          requireThat(inspect(entry,limit).ver.equals(change.ver),'CONFLICT')
+          if (entry.stat) {
+            change.original=fs.readFileSync(entry.file)
+            requireThat(version(change.original).equals(change.ver),'CONFLICT')
+          }
+        }
+        for (const change of pending.values()) {
+          const {raw,dir,data,ver,file}=change
+          if (dir) {
+            const target=resolve(raw,true,false,batch)
+            requireThat(!target.stat && target.file===file,'CONFLICT')
+            fs.mkdirSync(file,{mode:0o700})
+            collect.add(file)
+          } else store(raw,data,ver,limit,batch)
+          undo.push(change)
+        }
+      } catch (error) {
+        // Never undo a subsequent laptop edit or remove a nonempty directory.
+        let incomplete=false
+        for (const {raw,dir,data,original} of undo.reverse()) {
+          try {
+            const entry=resolve(raw,false,false,batch)
+            if (dir) fs.rmdirSync(entry.file)
+            else if (original) store(raw,original,version(data),limit,batch)
+            else {
+              requireThat(inspect(entry,limit).ver.equals(version(data)),'CONFLICT')
+              fs.unlinkSync(entry.file)
+            }
+          } catch { incomplete=true }
+        }
+        if (incomplete) fail('Check files before retry')
+        throw error
+      } finally { discard() }
+    }
+    return {cwd,invoke,review,apply,discard}
   }
 
   // Keep an open descriptor for cat. Offsets refer to the underlying bytes,

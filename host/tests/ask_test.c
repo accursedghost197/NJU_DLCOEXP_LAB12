@@ -58,7 +58,7 @@ int main(void) {
     start("ask","why");
     assert(kind==ASK && net_length==10 && !memcmp(net_data,"/notes\0why",10));
     response("1234",4,1);
-    assert(kind==POLL && net_length==7 && !memcmp(net_data,"1234\0\0\1",7));
+    assert(kind==POLL && net_length==7 && !memcmp(net_data,"1234\0\0\3",7));
     response("\0",1,1);
     assert(!kind && ask_busy());
     now=99; ask_poll(); assert(!kind);
@@ -134,6 +134,18 @@ int main(void) {
     start("asksave","fib.txt");
     assert(kind==SAVE && net_length==7);
     response("Saved",5,1);
+    assert(!ask_busy());
+    start("ask","change");
+    response("plan",4,1);
+    response("\4Edit x",7,1);
+    assert(ask_busy() && ask_key(' ') && !kind);
+    assert(ask_key('n') && !ask_busy() && aborted==3);
+    start("ask","write");
+    response("plan",4,1);
+    response("\4Edit x",7,1);
+    assert(ask_key('Y') && kind==APPLY && net_length==4 && !memcmp(net_data,"plan",4));
+    assert(ask_key(ESC) && ask_busy() && aborted==3);
+    response("\1",1,1);
     assert(!ask_busy());
     occupied=1;
     start("ask","busy");
