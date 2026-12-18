@@ -208,6 +208,9 @@ export function questions(files,run) {
     expire()
     if (type===ASK || type===PREVIEW || type===SAVE) {
       if (job && (job.stop || job.file)) fail('Busy')
+      // A new question supersedes even a previously successful answer.
+      // Invalidate its ticket before parsing, including a failed file preview.
+      if (type!==SAVE) { job=undefined; last=undefined }
       let cwd
       const split=type===ASK ? b.indexOf(0) : -1
       if (split>=0) {
@@ -224,7 +227,7 @@ export function questions(files,run) {
       if (type===ASK) {
         const text=b.toString('ascii').trim()
         if (text==='/new') {
-          history=[]; last=undefined
+          history=[]
           job={id:randomBytes(4),until:Date.now()+300000,answer:'Chat cleared',sent:0,cleared:true}
           return job.id
         }
@@ -258,10 +261,10 @@ export function questions(files,run) {
       fail('Bad offset')
     const reply=page(job.answer,offset,!!job.stop)
     job.sent=Math.max(job.sent,offset+reply.length-1)
-    if (!job.stop) {
+    if (!job.stop && reply[0]===1) {
       job.until=Date.now()+300000
       if (!job.cleared) last={answer:job.answer,until:job.until}
-      if (job.question && reply[0]===1) {
+      if (job.question) {
         history.push({q:job.question,a:job.answer.slice(0,2048),cwd:job.cwd,until:Date.now()+1200000})
         history=history.slice(-6)
         job.question=undefined
