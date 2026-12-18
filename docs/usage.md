@@ -46,7 +46,7 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 | `node host/codex.mjs --check` | 可选。检查 CLI 与登录，预期 `Exec OK` 和 `Login OK` |
 | `node host/lab12d.mjs` | 启动并保持窗口。检查 `lab12d listening`、UDP 4012 控制和 4013 媒体端口 |
 
-**VGA 终端**　上电自动握手。换服务或重新接线后，先 `net connect`，再 `net probe`。重连会清空未保存回答。旧位流重连后应先显式 `cd` 到目标目录，再用 Agent。
+**VGA 终端**　上电自动握手。换服务或重新接线后，先 `net connect`，再 `net probe`。重连会清空未保存回答和待确认修改。RC2 需要配套位流和服务，旧位流无法确认写入。
 
 | 板端命令 | 验收要点 |
 | --- | --- |
@@ -82,14 +82,14 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 
 ## 5 英文文件 Agent
 
-等待笔记本显示 `[ask] ready gpt-6.3-astra low`。**普通 `ask` 能按需上传当前目录及子目录的文本并直接修改文件。** 请先 `cd /notes/labtest`，确认 `seed.txt` 已保存且 `out.txt` 尚不存在。取消无法撤销已落盘的修改。
+等待笔记本显示 `[ask] ready gpt-6.3-astra low`。请先 `cd /notes/labtest`，确认 `seed.txt` 已保存且 `out.txt` 尚不存在。普通 `ask` 可按需向模型发送当前目录及子目录的文本。**写入先暂存，等标题显示 `Y: apply  N: discard` 后再决定。**
 
 | 板端命令 | 操作与预期 |
 | --- | --- |
-| `ask QUESTION` | `ask Read seed.txt and copy its code to out.txt`。等回答完成，用 `cat out.txt` 检查 `BLUE47` |
-| `ask Append OK to that file` | 自动承接上文。再用 `cat out.txt` 确认保留原文并追加 `OK` |
+| `ask QUESTION` | `ask Read seed.txt and copy its code to out.txt`。核对清单中的 New 和路径，按 N，`ls` 确认没有新文件。再发同一问题，按 Y，等 `Changes saved`，用 `cat out.txt` 检查 `BLUE47` |
+| `ask Append OK to that file` | 自动承接上文。核对 Edit 路径后按 Y，再用 `cat out.txt` 确认保留原文并追加 `OK` |
 | `ask + QUESTION` | 显式追问，缺少上文时提示 `No previous question` |
-| `asksave NAME.txt` | `asksave reply.txt` 新建 `/notes/reply.txt`，不覆盖，5 分钟内有效。提问失败或取消后仍可能保存上一条回答，用 `cat /notes/reply.txt` 核对 |
+| `asksave NAME.txt` | `asksave reply.txt` 将本轮完整回答新建为 `/notes/reply.txt`，不覆盖，5 分钟内有效。新问题、预览、失败或取消会使旧回答失效，未完成时无法保存 |
 | `askfile FILE` | `askfile seed.txt` 预览路径和大小，Y 确认，N 取消。仅解释该快照，非空 ASCII，最多 2 KiB |
 | `ask /new` | 清空问答上下文和待保存回答，磁盘文件保留 |
 
@@ -104,10 +104,10 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 | `build NAME` | `build demo` 重新编译，记录 `Built` 后的镜像号 |
 | `load NAME` | `load demo` 下载，看到 `Loaded, CRC OK` 且镜像号一致后拔网线 |
 | `run NAME` | `run demo` 离线显示 `fib(12) = 144`、`Exit 0`，再用 `hello` 验证已返回终端 |
-| `netboot NAME` | 接线并重新握手。优先用服务缓存，无缓存才编译，随后下载执行。`netboot ok` 得 `OK` 和 `Exit 7`，`netboot loop` 约 5 秒后显示 `App watchdog` |
+| `netboot NAME` | 接线并重新握手。自动检查源码，有变更或无缓存时重新编译，随后下载执行。`netboot ok` 得 `OK` 和 `Exit 7`，`netboot loop` 约 5 秒后显示 `App watchdog` |
 | SW1 置 1，SW0 置 1 再回 0 | 自动尝试一次 `netboot demo`。无服务时应超时返回，`hello` 仍可用。结束后将 SW1 拨回 0 |
 
-改源码后先 `build`。独立编译自检不填充运行中服务的缓存。构建或下载时 Esc / Ctrl+C 取消。应用返回后终端重新初始化，丢失草稿、历史、剪贴板、当前目录与会话，再次运行要先加载。
+**验收自动重编译**　把 `/src/demo.cpp` 中的 `input = 12` 改为 `input = 10` 并保存，直接 `netboot demo` 应得到 `fib(10) = 55`，测完恢复原值。手动 `load` 只下载已构建版本。构建或下载时 Esc / Ctrl+C 取消。应用返回后终端重新初始化，草稿、历史、剪贴板与会话清空，当前目录回到根目录。
 
 ## 7 收尾与故障定位
 
@@ -119,4 +119,4 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 | --- | --- |
 | 离线与文件 | □ 输入与回滚　□ 复制 `144`　□ 双端文件一致 |
 | 网络与媒体 | OK ____ / 1000　重试 ____　平均 ____ ms　60 秒 ____ 帧 |
-| Agent 与 C++ | □ 追问修改　□ 拔线运行　□ 看门狗恢复　□ 自动引导 |
+| Agent 与 C++ | □ N 放弃、Y 写入　□ 取消后 No answer　□ 源码自动重编译　□ 拔线运行　□ 看门狗恢复　□ 自动引导 |

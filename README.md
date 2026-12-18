@@ -2,6 +2,8 @@
 
 在 **Nexys A7-100T** 上运行的五级流水线 RV32I 计算机。接入 USB 键盘和 VGA 显示器即可离线使用。用一根网线直连笔记本后，终端还可以读写本地文件、播放媒体、调用 Codex，以及下载并执行 C++ 程序。
 
+**RC2 升级**　请配套使用本版位流与主机服务。Agent 写入前列出改动，按 Y 保存、N 放弃。提问失败或取消后，`asksave` 显示 `No answer`。`netboot` 会检查目标源码，内容变更时自动重编译。
+
 **[操作与验收手册](docs/usage.md)** · [上板位流](build/lab12_top.bit) · [Vivado 工程](lab12.xpr) · [主机服务](host/lab12d.mjs)
 
 ![XSim 采集的 640×480 VGA 帧，显示 hello、time、fib 10 和当前版 help](build/terminal.png)
@@ -22,7 +24,7 @@
 2. **可选直连**　将笔记本专用以太网口设为 `192.168.77.1/30`，开发板固定为 `192.168.77.2`。在仓库根目录运行 `node host/lab12d.mjs`，保持窗口打开。仅 Codex 需要访问互联网。详见[准备与接线](docs/usage.md#2-笔记本与网线)。
 3. **板端确认**　依次执行 `net status`、`net connect`、`net probe`。看到 `Host online` 后再测文件、媒体和编译。Agent 另等主机打印 `[ask] ready gpt-6.3-astra low`。
 
-> **共享范围**　板端 `/` 映射到仓库同级的 `../lab12-share/`，内有 `notes/`、`media/`、`src/`。仅用可信直连网口，协议没有身份认证或加密。普通 `ask` 可以按需将当前目录及子目录的文本提交给模型并直接写回。演示时先进入独立练习目录，私密文件留在共享区外。
+> **共享范围**　板端 `/` 映射到仓库同级的 `../lab12-share/`，内有 `notes/`、`media/`、`src/`。仅用可信直连网口，协议没有身份认证或加密。普通 `ask` 可以按需将当前目录及子目录的文本提交给模型。Y/N 确认只控制写入。演示时先进入独立练习目录，私密文件留在共享区外。
 
 ## 软硬件分工
 
@@ -105,7 +107,7 @@ node host/tests/media_test.mjs --minute
 下表对应 Agent 版。推荐使用同一提交中的位流与服务。可在 PowerShell 执行 `Get-FileHash build/lab12_top.bit` 核对 SHA-256。
 
 ```text
-56E6147E34468460F0C59689E2C88EE11A117B09B18B458BE667DB0DBBFEE2EA
+4008C38190041F625666B4A03E5C94E79F28C138699BB6BFAF5C7321422E5C1F
 ```
 
 | 项目 | 当前 Agent 版结果 |
