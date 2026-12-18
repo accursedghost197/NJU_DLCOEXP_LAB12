@@ -496,7 +496,7 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         expect_text(prompt_line-1,1,2,"hi");
         $display("PASS M3 edit, CRC, BEGIN/DATA/COMMIT, overlay restore and cat");
         type_text("ask fib"); enter(0);
-        peer.file_rpc(48,3,4,"fib",32'd801);
+        peer.file_rpc(48,5,4,{"/",8'd0,"fib"},32'd801);
         peer.file_rpc(51,7,1,{32'd801,16'd0,8'd1},8'd0);
         repeat (3000) @(posedge dut.clk);
         expect_text(127,43,4,"Thinking...");

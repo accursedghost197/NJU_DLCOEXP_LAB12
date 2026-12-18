@@ -54,6 +54,7 @@ static unsigned add_path(unsigned start) {
     return start;
 }
 int fs_busy(void) { return waiting || editing || paused; }
+const char *fs_cwd(void) { return cwd[0] ? cwd : "/"; }
 unsigned fs_request_path(const char *arg,unsigned start) {
     return *arg && make_path(arg) ? add_path(start):0;
 }

@@ -80,7 +80,7 @@ async function udp(files) {
     return
   }
   assert.equal(jobs.length,1)
-  assert.equal(jobs[0].prompt,question)
+  assert.deepEqual(JSON.parse(jobs[0].prompt),{pwd:'/',history:[],request:question})
   assert.deepEqual(await poll(job),Buffer.of(0))
   await rpc(ASK,'second','Busy')
   assert.equal((await rpc(STATUS)).toString(),'online')
@@ -146,6 +146,21 @@ async function udp(files) {
   jobs[6].done(null,'file reply')
   await read(fileJob)
   await rpc(ASK,'+ Continue','No previous question')
+  const askAt=(cwd,text)=>rpc(ASK,cwd+'\0'+text)
+  const a=await askAt('/notes','Remember cat')
+  jobs.at(-1).done(null,'Noted')
+  await read(a)
+  const b=await askAt('/notes','Which animal?')
+  assert.deepEqual(JSON.parse(jobs.at(-1).prompt).history,[{q:'Remember cat',a:'Noted'}])
+  jobs.at(-1).done(null,'cat')
+  await read(b)
+  const c=await askAt('/','Hello')
+  assert.deepEqual(JSON.parse(jobs.at(-1).prompt).history,[])
+  jobs.at(-1).done(null,'Hi')
+  await read(c)
+  assert.equal(await read(await rpc(ASK,'/new')),'Chat cleared')
+  await rpc(ASK,'+ Continue','No previous question')
+  await rpc(ASK,'/../notes\0read','DENIED')
   console.log('PASS live chunks, legacy polling, page boundary, history and file isolation')
   console.log('PASS UDP replay, busy, pagination, save, snapshot consent, cancel, late reply, offline files and reset')
 }
@@ -172,6 +187,8 @@ async function runner() {
         launch(cmd,args,options) {
           assert.equal(cmd,app)
           assert.ok(!options.shell && args.includes('read-only') && args.at(-1)==='-')
+          assert.equal(args[args.indexOf('--model')+1],'gpt-6.3-astra')
+          assert.ok(args.includes('model_reasoning_effort="low"'))
           assert.ok(!args.join(' ').includes(input))
           assert.deepEqual(fs.readdirSync(options.cwd),[])
           child=mode==='missing'?spawn('lab12-missing-codex',[],options):

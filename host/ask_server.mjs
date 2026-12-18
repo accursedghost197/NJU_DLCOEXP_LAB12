@@ -4,7 +4,20 @@ import { mkdtempSync, rmdirSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
+export const model='gpt-6.3-astra', effort='low'
+const tools=[
+  ['list_dir','List names in a relative directory. Use . for the current directory.'],
+  ['read_text','Read one ASCII text file up to 16384 bytes.'],
+  ['make_dir','Create a new directory under an existing directory.'],
+  ['write_text','Save a file via the writable terminal service. Create or replace up to 16384 ASCII bytes. Read existing files this turn first. Provide complete text.']
+].map(([name,description])=>{
+  const properties={path:{type:'string',description:'Relative path within the current terminal directory'}}
+  if (name==='write_text') properties.text={type:'string'}
+  return {type:'function',name,description,deferLoading:false,
+    inputSchema:{type:'object',properties,required:Object.keys(properties),additionalProperties:false}}
+})
 const args=['app-server','--listen','stdio://',
+  '-c','model_reasoning_effort="low"',
   '-c','approval_policy="never"','-c','sandbox_mode="read-only"',
   '-c','web_search="disabled"','-c','project_doc_max_bytes=0',
   '-c','mcp_servers={}','-c','plugins={}',
@@ -12,9 +25,9 @@ const args=['app-server','--listen','stdio://',
   ...['shell_tool','unified_exec','apps','hooks','multi_agent','view_image',
     'image_generation','plugins','memories','computer_use'].flatMap(k=>['--disable',k])]
 
-export function resident({executable,instructions,diagnostic,fallback,launch=spawn,
-  model=process.env.LAB12_CODEX_MODEL || 'gpt-6-luna',timeout=90000,log=console.log}) {
-  let peer, active, serial=0, useExec=false
+export function resident({executable,instructions,diagnostic,launch=spawn,
+  timeout=90000,log=console.log}) {
+  let peer, active, serial=0
 
   function close(p) {
     if (!p || p.closed) return
@@ -40,14 +53,15 @@ export function resident({executable,instructions,diagnostic,fallback,launch=spa
   // Model discovery and startup can otherwise delay the first keystroke.
   function prepare(p) {
     const timer=setTimeout(()=>close(p),20000)
-    p.next=call(p,'thread/start',{model:p.model.model,cwd:p.cwd,
+    p.next=call(p,'thread/start',{model,cwd:p.cwd,dynamicTools:tools,
       ephemeral:true,sandbox:'read-only',approvalPolicy:'never',environments:[],
       baseInstructions:instructions}).then(thread=>{
       if (thread.sandbox?.type!=='readOnly' || thread.approvalPolicy!=='never' ||
           !thread.thread?.ephemeral || !thread.thread.id) throw new Error('Unsupported session')
-      log('[ask] ready',p.model.model)
+      if (thread.model!==model) throw new Error('Model mismatch')
+      log('[ask] ready',model,effort)
       return thread.thread.id
-    }).catch(()=>{ close(p); return null }).finally(()=>clearTimeout(timer))
+    }).catch(()=>{ close(p); log('[ask] thread unavailable'); return null }).finally(()=>clearTimeout(timer))
   }
   function finish(j,error,text) {
     if (active!==j) return
@@ -57,14 +71,28 @@ export function resident({executable,instructions,diagnostic,fallback,launch=spa
       call(j.p,'thread/unsubscribe',{threadId:j.thread}).catch(()=>{})
       prepare(j.p)
     }
-    log('[ask]',j.p.model?.model,'first_ms',j.first ?? '-', 'total_ms',Date.now()-j.start,
+    log('[ask]',model,effort,'first_ms',j.first ?? '-', 'total_ms',Date.now()-j.start,
       'retries',j.retries,error || 'done')
     j.done(error,text)
   }
   function receive(p,m) {
     if (p.closed) return
     if (m.id!=null) {
-      // No approvals, dynamic tools or credential requests from the child.
+      if (m.method==='item/tool/call') {
+        const j=active, v=m.params
+        let success=false, text='Denied'
+        if (j?.p===p && j.agent && j.turn && v?.threadId===j.thread && v.turnId===j.turn &&
+            !v.namespace && tools.some(t=>t.name===v.tool) && v.callId && !j.calls.has(v.callId)) {
+          j.calls.add(v.callId)
+          try {
+            text=JSON.stringify(j.agent.invoke(v.tool,v.arguments))
+            success=true
+          } catch(e) { text=e.reason || 'File I/O failed' }
+          log('[ask] tool',v.tool,success?'ok':'failed')
+        }
+        return send(p,{id:m.id,result:{success,contentItems:[{type:'inputText',text}]}})
+      }
+      // Never approve shell commands, external tools or credential requests.
       if (m.method) return send(p,{id:m.id,error:{code:-32601,message:'Unsupported'}})
       const c=p.calls.get(m.id)
       if (!c) return
@@ -76,6 +104,7 @@ export function resident({executable,instructions,diagnostic,fallback,launch=spa
     const j=active, v=m.params
     if (!j || j.p!==p || !j.thread || v?.threadId!==j.thread) return
     const item=v.item
+    if (m.method==='turn/started') j.turn ??= v.turn.id
     if (m.method==='error' && v.willRetry) { ++j.retries; return }
     if (m.method==='item/started' && item.type==='agentMessage' && item.phase==='final_answer')
       j.item=item.id
@@ -128,13 +157,16 @@ export function resident({executable,instructions,diagnostic,fallback,launch=spa
       if (tools.nextCursor || tools.data.some(s=>Object.keys(s.tools || {}).length))
         throw new Error('External tools enabled')
       const list=await call(p,'model/list',{limit:100})
-      p.model=list.data.find(x=>x.model===model) || list.data.find(x=>x.isDefault)
-      if (!p.model) throw new Error('No model')
+      if (!list.data.some(x=>x.model===model &&
+          x.supportedReasoningEfforts?.some(e=>e.reasoningEffort===effort))) {
+        p.error='Astra low unavailable'
+        throw new Error(p.error)
+      }
       clearTimeout(p.timer)
       prepare(p)
     })().catch(()=>{
       if (p.cancelled) return
-      close(p); useExec=true; log('[ask] using isolated exec fallback')
+      close(p); log('[ask]',p.error || 'Agent unavailable')
     })
     return p
   }
@@ -149,28 +181,22 @@ export function resident({executable,instructions,diagnostic,fallback,launch=spa
       if (!threadId || p.closed) throw new Error('Startup failed')
       j.thread=threadId
       j.submitted=true
-      await call(p,'turn/start',{threadId:j.thread,environments:[],
-        effort:p.model.supportedReasoningEfforts?.some(e=>e.reasoningEffort==='low')?'low':undefined,
+      const {turn}=await call(p,'turn/start',{threadId:j.thread,environments:[],model,effort,
         input:[{type:'text',text:input,text_elements:[]}]})
+      j.turn=turn.id
     } catch (e) {
       if (active!==j) return
       close(p)
       // Never replay a question after turn/start, even when its reply was lost.
-      if (j.submitted) return finish(j,diagnostic(e.message))
-      clearTimeout(j.timer)
-      active=undefined
-      try { j.stopExec=fallback(input,j.done) }
-      catch { j.done('Codex failed') }
+      finish(j,j.submitted ? diagnostic(e.message) : p.error || 'Agent unavailable')
     }
   }
-  function run(input,done,{update=()=>{}}={}) {
-    if (useExec) return fallback(input,done)
+  function run(input,done,{update=()=>{},agent}={}) {
     if (active) throw new Error('Busy')
-    const j=active={p:start(),start:Date.now(),done,update,text:'',retries:0}
+    const j=active={p:start(),start:Date.now(),done,update,agent,calls:new Set(),text:'',retries:0}
     j.timer=setTimeout(()=>{ close(j.p); finish(j,'Request timed out') },timeout)
     submit(j,input)
     return ()=>{
-      if (j.stopExec) return j.stopExec()
       if (active!==j) return
       active=undefined
       clearTimeout(j.timer)

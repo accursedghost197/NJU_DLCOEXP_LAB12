@@ -22,6 +22,7 @@ unsigned char net_data[1201];
 unsigned net_length;
 static int outcome, aborted, kind, occupied;
 int fs_busy(void) { return 0; }
+const char *fs_cwd(void) { return "/notes"; }
 int net_busy(void) { return occupied; }
 unsigned fs_request_path(const char *s,unsigned start) {
     assert(!start);
@@ -55,7 +56,7 @@ int main(void) {
     terminal_init();
     term_prompt();
     start("ask","why");
-    assert(kind==ASK && net_length==3 && !memcmp(net_data,"why",3));
+    assert(kind==ASK && net_length==10 && !memcmp(net_data,"/notes\0why",10));
     response("1234",4,1);
     assert(kind==POLL && net_length==7 && !memcmp(net_data,"1234\0\0\1",7));
     response("\0",1,1);

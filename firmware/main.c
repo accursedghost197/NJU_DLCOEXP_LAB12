@@ -63,7 +63,7 @@ static void execute(char *line) {
                 "  edit     edit file   Ctrl+S save   Esc close",
                 "  view     view image.png    bars: VGA test pattern",
                 "  play     play [10|20|30] file.gif|mp4   Space pause   Esc exit",
-                "  ask      Ask Codex in English   Ctrl+C cancel   Space more",
+                "  ask      Codex can read/write here   ask /new clears chat",
                 "  askfile  Review FILE before sending   asksave NAME.txt",
                 "  build    build NAME | load NAME | run NAME | netboot NAME",
                 "           Targets: demo, ok, loop    Esc cancels transfers"

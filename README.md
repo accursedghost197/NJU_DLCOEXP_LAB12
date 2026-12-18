@@ -1,6 +1,6 @@
 # NJU DLCOEXP Lab 12 · RV32I 终端
 
-**首次使用请看 [流式问答版使用说明](docs/usage.md)**。新版主机预热 Codex，旧 RC1 位流可继续整页接收。加载本分支位流后支持边生成边显示、计时和分页。输入 `ask + Explain more` 可在上一次英文回答后追问。详见 [问答协议及测速](docs/m5.md)。
+**首次使用请看 [Agent 版使用说明](docs/usage.md)**。终端 `ask` 固定使用 `gpt-6.3-astra` 轻度推理，自动衔接英文问答。Agent 能按需读取和直接修改 `pwd` 下的文本文件，建议先 `cd /notes` 再试用。请把敏感文件移出共享区。详见 [文件权限、上下文与协议](docs/m5.md)。
 
 在 Nexys A7-100T 上运行的五级流水线 RISC-V 计算机。通过 USB 键盘输入命令，CPU 执行裸机 C 程序，结果显示在 VGA 屏幕上。仓库包含完整 RTL、字模、固件镜像、仿真模型和预编译位流。
 
@@ -39,6 +39,8 @@
 | `play media/demo.gif`、`play 20 media/clip.mp4` | 播放 GIF 或短视频，空格暂停与继续，Esc 或 Ctrl+C 退出 |
 | `net stats` | 查看网络计数、换帧次数、丢帧数和平均帧率 |
 | `ask Why is fib 12 equal to 144?` | 向 Codex 提问，等待期间可运行本地命令。空格翻页，Ctrl+C 取消 |
+| `ask Save that explanation to fib.txt` | 根据上文在当前目录写入文件。用 `cat fib.txt` 检查结果 |
+| `ask /new` | 清空问答上下文和待保存回答，保留磁盘文件 |
 | `askfile src/demo.cpp` | 查看文件路径与字节数，按 Y 提交该文件让 Codex 用英文解释，按 N 取消 |
 | `asksave fib.txt` | 将最近一次回答新建保存到 `/notes/fib.txt`，不覆盖已有文件 |
 | `build demo` | 在笔记本交叉编译共享目录的 `src/demo.cpp` |

@@ -4,5 +4,6 @@ int fs_command(const char *cmd,const char *path);
 int fs_key(unsigned event);
 void fs_poll(void);
 int fs_busy(void);
+const char *fs_cwd(void);
 unsigned fs_request_path(const char *arg,unsigned start);
 #endif

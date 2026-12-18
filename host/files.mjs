@@ -46,7 +46,7 @@ export function filesystem(directory = share) {
   if (!fs.existsSync(root)) fs.mkdirSync(root, {mode:0o700})
   const canon = fs.realpathSync.native(root)
   const aliases = new Map(), names = new Map()
-  let reader, upload
+  let reader, upload, legacyCwd='/'
 
   function nameFor(name) {
     if (/^[ -~]+$/.test(name) && !/^#\d+$/.test(name) && name.length <= 60 && !name.startsWith(' ')) return name
@@ -107,13 +107,78 @@ export function filesystem(directory = share) {
   function expire() {
     if (Date.now() > (reader || upload)?.until) cancel()
   }
-  function inspect(entry) {
+  function inspect(entry,limit=2048) {
     if (!entry.stat) return {data:Buffer.alloc(0), ver:zero}
     requireThat(entry.stat.isFile(), 'IS A DIRECTORY')
-    requireThat(entry.stat.size <= 2048, 'LIMIT 2048 BYTES')
+    requireThat(entry.stat.size <= limit, 'LIMIT '+limit+' BYTES')
     const data = fs.readFileSync(entry.file)
-    requireThat(data.length<=2048 && text(data), 'ASCII TEXT ONLY')
+    requireThat(data.length<=limit && text(data), 'ASCII TEXT ONLY')
     return {data:Buffer.from(data.toString('ascii').replace(/\r\n?/g,'\n')), ver:version(data)}
+  }
+
+  // Shared by the editor and the agent. Never replace an unread version.
+  function store(raw,data,ver,limit) {
+    const target=resolve(raw,true)
+    const temp=path.join(path.dirname(target.file),'.lab12-'+randomBytes(16).toString('hex'))
+    const fd=fs.openSync(temp,'wx',0o600)
+    try {
+      try { fs.writeFileSync(fd,data); fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
+      const latest=resolve(raw,true)
+      requireThat(latest.file===target.file && inspect(latest,limit).ver.equals(ver),'CONFLICT')
+      if (latest.stat) fs.renameSync(temp,latest.file)
+      else fs.linkSync(temp,latest.file)
+    } finally {
+      try { fs.unlinkSync(temp) } catch (e) { if (e.code!=='ENOENT') throw e }
+    }
+    return version(data)
+  }
+
+  // Per-question capability. All names are relative to the board's pwd.
+  function agent(cwd=legacyCwd) {
+    function checkSegment(s) {
+      const n=/^#\d+$/.test(s) ? aliases.get(s) : s
+      requireThat(safeName(n) && !n.startsWith('.'),'DENIED')
+    }
+    requireThat(cwd.startsWith('/') && /^[ -~]+$/.test(cwd) && cwd.length<=255,'DENIED')
+    if (cwd!=='/') cwd.slice(1).split('/').forEach(checkSegment)
+    const base=cwd==='/' ? '' : cwd
+    const limit=16384, seen=new Map()
+    let calls=0
+    function invoke(tool,args) {
+      requireThat(++calls<=32,'TOOL LIMIT')
+      const name=args?.path
+      requireThat(typeof name==='string' && /^[ -~]+$/.test(name),'DENIED')
+      const parts=name==='.' && tool==='list_dir' ? [] : name.split('/')
+      parts.forEach(checkSegment)
+      const raw=Buffer.from(parts.length ? base+'/'+name : cwd)
+      const entry=resolve(raw,tool==='write_text' || tool==='make_dir')
+      requireThat(entry.normalized===raw.toString(),'DENIED')
+      if (tool==='list_dir') {
+        requireThat(entry.stat.isDirectory(),'NOT A DIRECTORY')
+        const names=fs.readdirSync(entry.file,{withFileTypes:true})
+          .filter(d=>safeName(d.name) && !d.name.startsWith('.') && (d.isFile() || d.isDirectory()))
+          .sort((a,b)=>a.name.localeCompare(b.name,'en'))
+        return {entries:names.slice(0,256).map(d=>nameFor(d.name)+(d.isDirectory()?'/':'')),
+          more:names.length>256}
+      }
+      if (tool==='make_dir') {
+        requireThat(!entry.stat,'EXISTS')
+        fs.mkdirSync(entry.file,{mode:0o700})
+        return {created:name}
+      }
+      if (tool==='read_text') {
+        const {data,ver}=inspect(entry,limit)
+        seen.set(name,ver)
+        return {path:name,text:data.toString('ascii')}
+      }
+      requireThat(tool==='write_text' && typeof args.text==='string','BAD REQUEST')
+      const data=Buffer.from(args.text)
+      requireThat(data.length<=limit && text(data),'ASCII ONLY, MAX 16384 BYTES')
+      requireThat(!entry.stat || seen.has(name),'READ FILE BEFORE REPLACING')
+      seen.set(name,store(raw,data,seen.get(name) || zero,limit))
+      return {saved:name,bytes:data.length}
+    }
+    return {cwd,invoke}
   }
 
   // Keep an open descriptor for cat. Offsets refer to the underlying bytes,
@@ -172,20 +237,7 @@ export function filesystem(directory = share) {
       }
       requireThat(b.length===4 && u.used===u.data.length && crc32(u.data)===u.crc, 'BAD SAVE')
       upload=undefined
-      const target=resolve(u.path,true)
-      const temp=path.join(path.dirname(target.file),'.lab12-'+randomBytes(16).toString('hex'))
-      // No temporary file is created until all chunks have arrived.
-      const fd=fs.openSync(temp,'wx',0o600)
-      try {
-        try { fs.writeFileSync(fd,u.data); fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
-        const latest=resolve(u.path,true)
-        requireThat(latest.file===target.file && inspect(latest).ver.equals(u.ver),'CONFLICT')
-        if (latest.stat) fs.renameSync(temp,latest.file)
-        else fs.linkSync(temp,latest.file) // fail if the new name appeared meanwhile
-      } finally {
-        try { fs.unlinkSync(temp) } catch (e) { if (e.code!=='ENOENT') throw e }
-      }
-      return version(u.data)
+      return store(u.path,u.data,u.ver,2048)
     }
 
     cancel()
@@ -204,7 +256,10 @@ export function filesystem(directory = share) {
       return Buffer.from(entry.normalized)
     }
     if (type===CD || type===LIST) requireThat(entry.stat.isDirectory(),'NOT A DIRECTORY')
-    if (type===CD) return Buffer.from(entry.normalized)
+    if (type===CD) {
+      legacyCwd=entry.normalized
+      return Buffer.from(entry.normalized)
+    }
     let source
     if (type===LIST) {
       const entries=fs.readdirSync(entry.file,{withFileTypes:true})
@@ -255,5 +310,6 @@ export function filesystem(directory = share) {
     requireThat(source.length<=16384 && text(source),'ASCII TEXT ONLY')
     return source.toString('ascii')
   }
-  return {cancel,expire,dispatch,mediaPath,questionFile,saveAnswer,cppSource}
+  return {cancel,expire,dispatch,mediaPath,questionFile,saveAnswer,cppSource,agent,
+    resetCwd(){ legacyCwd='/' }}
 }

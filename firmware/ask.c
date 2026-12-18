@@ -78,7 +78,15 @@ int ask_command(const char *cmd,const char *arg) {
     else {
         unsigned n=0;
         if (type==PREVIEW) n=fs_request_path(arg,0);
-        else while (arg[n]) { net_data[n]=arg[n]; ++n; }
+        else {
+            // Include pwd on every question, even after a host restart.
+            if (type==ASK) {
+                const char *dir=fs_cwd();
+                while (*dir) net_data[n++]=*dir++;
+                net_data[n++]=0;
+            }
+            while (*arg) net_data[n++]=*arg++;
+        }
         if (!n) term_print("Path too long",ERROR_TEXT);
         else if (!net_file_request(type,n)) term_print("Offline",ERROR_TEXT);
         else {
