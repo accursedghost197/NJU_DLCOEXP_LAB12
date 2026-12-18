@@ -1,119 +1,122 @@
-# Lab 12 · Codex Agent 版使用说明
+# Lab 12 操作与验收手册
 
 [工程首页](../README.md) · [配套位流](../build/lab12_top.bit) · [主机服务](../host/lab12d.mjs)
 
-先把 SW1 拨到 0，最后再测试自动引导。当前版本为本地分支 `feature/ask-agent`，请从同一份工程取主机服务和位流。
+**只测离线功能看第 1 节，完整验收按 1–6 节顺序操作。** `node` 命令在笔记本运行，板端命令名小写，逐条按 Enter。方括号表示可选参数。
 
-**升级前**　保存草稿和重要回答，把私密文件移出 `../lab12-share/`。Agent 可以按需把当前目录及子目录中的文本发给模型，也能直接保存修改。停止旧的 lab12d 后，在工程根目录启动新版。配套位流每次都发送 `pwd`。临时使用旧位流时，重连后必须先显式 `cd /notes` 或切到目标目录，旧协议的主机目录初始为 `/`。RC1 仍按整页显示。
+[键盘](#1-离线启动与键盘) · [网络](#2-笔记本与网线) · [文件](#3-文件与编辑器) · [媒体](#4-图片gif-和视频) · [Agent](#5-英文文件-agent) · [C++](#6-c-下载与拔线运行) · [排障](#7-收尾与故障定位)
 
-```powershell
-Get-FileHash build/lab12_top.bit -Algorithm SHA256
-node host/codex.mjs --check
-node host/lab12d.mjs
-```
+## 1 离线启动与键盘
 
-当前位流的 SHA-256 为 `56E6147E34468460F0C59689E2C88EE11A117B09B18B458BE667DB0DBBFEE2EA`。服务只需启动一次，等到 `[ask] ready gpt-6.3-astra low` 后再测首个问题。首次预热可能仍有网络请求。
+SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Vivado Hardware Manager → Open Target → Auto Connect → Program Device 加载 `build/lab12_top.bit`。SW0 拨到 1 再回 0，检查 LED0 亮、标题 `terminal` 和提示符 `>`。
 
-## 1. 先确认离线终端
-
-Nexys A7-100T 的 USB HOST 接键盘，VGA 接显示器，PROG/UART 接编程线。用 Vivado Hardware Manager 加载 `build/lab12_top.bit`。将 SW0 拨到 1 后拨回 0，等待 LED0 亮起及屏幕出现 `> `。只使用离线功能时无需网线或主机服务。
-
-在 **VGA 终端** 逐行输入，每条按 Enter。
-
-```text
-help
-hello
-time
-fib 12
-bars
-```
-
-应看到命令列表、Hello World!、复位后的运行秒数、144 和彩条。按 Esc 退出彩条。再输入一条不存在的命令检查 `Unknown Command`。
-
-| 目的 | 操作 |
+| 板端操作 | 应看到的结果 |
 | --- | --- |
-| 修改输入 | ← / → 移动，Home / End 到首尾，Shift 配合方向键选择，Ctrl+A/C/X/V 全选、复制、剪切、粘贴 |
-| 复用命令 | ↑ / ↓ 在折行间移动或查找最近 8 条命令。Page Up / Down 查看历史输出 |
-| 复制屏幕结果 | Ctrl+Shift+↑ 进入浏览，方向键定位，Shift+方向键选中，Ctrl+C 复制，Esc 返回输入，Ctrl+V 粘贴 |
-| 停止任务 | 无选区时 Ctrl+C 取消前台任务，Esc 退出当前模式。若看到 Busy，待取消应答或重连后再发命令 |
+| `help`、`keys` | 命令列表、快捷键说明 |
+| `hello`、`time` | `Hello World!`、复位后的运行秒数 |
+| `fib N` | N 取 0–47。`fib 12` 得 `144`，`fib 48` 给出用法 |
+| `xyz` | `Unknown Command` |
+| `bars` | 白框、八条色带和四色角标。Esc 或 Ctrl+C 返回 |
 
-剪贴板在板上，最多 511 字节。命令行最多 127 个可打印 ASCII 字符。复位或应用程序返回后会清空历史、剪贴板及当前目录，重要内容先保存到文件。
-
-## 2. 准备笔记本
-
-在 **Windows PowerShell** 进入仓库根目录。联网功能需要 Node.js 22.2 或更新版本。只做文件共享时可以跳过下面的媒体、C++ 和问答准备。
-
-```powershell
-node --version
-ffmpeg -version
-node host/make_media.mjs
-node host/build.mjs
-node host/codex.mjs --check
-```
-
-- 媒体使用 FFmpeg，建议采用已测的 8.1.2。生成脚本补齐测试 PNG、GIF 和 60 秒视频。
-- C++ 使用 WSL 发行版 Ubuntu 和 RV32I 交叉工具链，安装位置与依赖见 [M6](m6.md)。自检会编译三个示例。运行服务后仍需在板端执行 build 才会更新服务进程的镜像缓存。
-- 只有真实 Codex 问答需要笔记本的互联网连接和 CLI 登录。仅使用可信文件，问答及终端输出采用英文 ASCII。
-- 看到 `Exec OK` 和 `Login OK` 表示 CLI 能启动且已登录。自检不发在线问题。若出现 `Codex CLI not found`，请按 [M5 排查说明](m5.md) 指定可执行文件。修改主机代码或环境变量后，重启服务，在板端用 `net connect` 重连。
-
-### 接线后再启动服务
-
-使用独立的有线网口直连板卡。按 [M2 操作说明](m1-m2.md) 为这个接口设置 `192.168.77.1/30`，掩码 `255.255.255.252`，网关和 DNS 留空。板端为 `192.168.77.2`，保留 Wi-Fi 上网。若有线网口正用于其他网络，建议另接 USB 网卡。无需网桥或 Internet 共享。
-
-在 **PowerShell** 运行下列命令并保持窗口打开。主机监听控制端口 UDP 4012，向开发板发送媒体使用 UDP 4013。仅在可信直连网络使用，协议没有身份认证。
-
-```powershell
-node host/lab12d.mjs
-```
-
-在 **VGA 终端** 输入以下命令。
-
-```text
-net status
-net probe
-net echo hello
-net test 1000
-```
-
-检查 100 Mbps 全双工、非零会话号和回显。记录首发成功率 first/sent、重试次数和平均 RTT（sum/OK，单位 ms）。不支持 ICMP ping。服务重启后可使用 `net connect` 重新握手。
-
-## 3. 推荐的完整演示
-
-以下均在 **VGA 终端** 输入。共享根目录对应仓库同级的 `lab12-share`，不随 Git 上传。
-
-1. **文件互通**　执行 `cd /`、`ls`、`edit notes/demo.txt`，输入短文本或粘贴之前的 144。按 Ctrl+S，看到 Saved 后按 Esc。用 `cat notes/demo.txt` 回读，同时在笔记本核对文件。编辑上限 2 KiB。出现 CONFLICT 时保留草稿，避免复位。提交确认丢失时先核对磁盘内容。详见 [M3](m3.md)。
-2. **媒体播放**　依次输入 `view media/test.png`、`play media/demo.gif`、`play 20 media/clip.mp4`。图片按 Esc 返回，视频空格暂停或继续。完整播放 60 秒后执行 `net stats`，20 fps 的实板目标为至少 1,140 帧。详见 [M4](m4.md)。
-3. **英文 Agent**　执行 `cd /notes` 和 `ls`，选一个未使用的文件名。输入 `ask Create fib.txt with the first six Fibonacci numbers`，等回答结束后输入 `ask Append the next two to that file`。执行 `cat fib.txt` 核对文件，再用 `ask /new` 清空问答。普通 `ask` 自动继承同目录的最近六轮，文件写入立即生效。另有 `askfile /src/demo.cpp` 可确认后单独解释文件，`asksave reply.txt` 可另存上一条回答。详见 [M5](m5.md)。
-4. **拔线执行 C++**　先 `build demo`，再 `load demo`。核对镜像号一致并看到 `Loaded, CRC OK` 后拔网线，再 `run demo`。原始示例应输出 `fib(12) = 144` 和 `Exit 0`。接回网线，修改 `src/demo.cpp` 后先重新 `build demo` 再 `netboot demo`。详见 [M6](m6.md)。
-5. **恢复能力**　执行 `netboot loop`，约 5 秒后应看到 App watchdog。将 SW1 置 1 后用 SW0 复位，测试自动引导。停止主机服务并再次复位，确认超时后仍可使用 hello。结束时恢复 SW1=0，PowerShell 中按 Ctrl+C 停止主机服务。
-
-## 4. 排查顺序
-
-| 现象 | 优先检查 |
+| 按键 | 命令行操作 |
 | --- | --- |
-| 服务启动报地址或端口错误 | 确认专用网卡的 IPv4 地址已生效，关闭重复启动的服务 |
-| Link down 或 unsupported link | 检查网线和链路灯，确认网卡可协商到 100 Mbps 全双工 |
-| 会话号一直为零 | 检查服务窗口、直连网段和 UDP 4012 防火墙规则，再执行 net connect |
-| 彩条正常但没有媒体画面 | 先用 ls media 核对文件，再检查 FFmpeg、UDP 4013 和 net stats。解码停滞会自动退出 |
-| C++ 版本未变化或编译失败 | 核对同级共享目录的源码、服务进程和 WSL 工具链。netboot 优先使用最近成功构建的缓存 |
+| ← / →、Ctrl+← / →、Home / End | 移动一个字符、按词移动、到首尾 |
+| ↑ / ↓ | 优先在折行间移动，再查最近 8 条命令。向下可恢复草稿 |
+| Shift 加移动键、Esc | 扩展选区、取消选择。输入会替换选区 |
+| Backspace / Delete | 删除前一字符 / 后一字符，有选区时删除选区 |
+| Ctrl+A / C / X / V | 全选、复制、剪切、粘贴。无选区 Ctrl+C 取消任务或清空输入 |
+| Page Up / Page Down | 每次最多翻 29 行，最多回看 98 行。输入时返回末尾 |
+| Ctrl+Shift+↑ | 浏览输出。方向键、Home / End 或翻页键定位，按住 Shift 选择，Ctrl+C 复制，Esc 返回草稿 |
 
-## 5. 离线检查与实测边界
+**验收**　输入 `fib 12`，先不回车。按两次 Shift+←，再按 Ctrl+X、Ctrl+V、Enter。看到 `144` 后按 Ctrl+Shift+↑、Shift+End、Ctrl+C、Esc、Ctrl+V，输入行应出现 `144`。按 Ctrl+C 清空。连续执行三次 `help`，再翻页检查回滚。
 
-在工程根目录串行运行以下命令。UDP 测试使用本机回环，问答测试默认不提交在线问题。
+命令行最多 127 个可打印 ASCII 字符。板上剪贴板上限 511 字节，与电脑独立。多行粘贴到命令行时换行变空格。复位会清空草稿、回滚、命令历史和剪贴板。
 
-```powershell
-node host/tests/recovery_test.mjs
-node host/tests/fake_board.mjs
-node host/tests/files_test.mjs
-node host/tests/ask_test.mjs
-node host/tests/ask_server_test.mjs
-node host/tests/agent_test.mjs
-node host/tests/build_test.mjs
-node host/tests/media_test.mjs --minute
-```
+## 2 笔记本与网线
 
-固件和 Vivado 仿真与构建命令见 [M6 验证步骤](m6.md)。新版位流使用 3,329 LUT、2,624 寄存器、49/135 BRAM 和 0 DSP。建立余量 +0.479 ns，保持余量 +0.025 ns。固件指令 26,636 B，常量 3,080 B，BSS 7,560 B，数据 RAM 剩余 5,744 B 含栈。
+**笔记本**　用网线直连 RJ45。在 Windows 的物理以太网口设置 IPv4 为 `192.168.77.1`，掩码 `255.255.255.252`，网关和 DNS 留空。板端固定为 `192.168.77.2`。保留 Wi-Fi 供 Codex 上网。仅使用可信直连网口，协议无认证。
 
-Agent 版通过 7 组 C 测试及 XSim 完整系统仿真，覆盖携带当前路径的问答、流式显示、文件确认与自动引导。真实模型读写和追问测试见 [M5 验收记录](m5.md)。
+在仓库根目录打开 PowerShell，按需准备，再启动一次服务。
 
-本机 UDP 回环完成 1,000 次回显，重试 0 次。60 秒媒体回环在模拟换帧节拍下显示 1,200 帧。实际 PHY 协商、键盘和 VGA 兼容性、直连 RTT、视频帧率、现场问答及拔线执行仍需接板验收。
+| 笔记本命令 | 用途 |
+| --- | --- |
+| `node --version` | 需 Node.js 22.2 或更高版本 |
+| `node host/make_media.mjs` | 可选。用 FFmpeg 补齐测试 PNG、GIF、MP4，跳过已有文件 |
+| `node host/build.mjs` | 可选。用 WSL Ubuntu 和 RV32I 工具链试编译三个目标，补齐缺失的示例源码 |
+| `node host/codex.mjs --check` | 可选。检查 CLI 与登录，预期 `Exec OK` 和 `Login OK` |
+| `node host/lab12d.mjs` | 启动并保持窗口。检查 `lab12d listening`、UDP 4012 控制和 4013 媒体端口 |
+
+**VGA 终端**　上电自动握手。换服务或重新接线后，先 `net connect`，再 `net probe`。重连会清空未保存回答。旧位流重连后应先显式 `cd` 到目标目录，再用 Agent。
+
+| 板端命令 | 验收要点 |
+| --- | --- |
+| `net status` | `100 Mbps full duplex`，握手后 session 非零。可查错误、丢包和丢键 |
+| `net connect`、`net probe` | 重新握手返回 `Connected`，服务应答 `Host online` |
+| `net echo [TEXT]` | 回显原文，省略时回显 `hello` |
+| `net test [N]` | 1–1000，默认 1000。记录 OK、first、retries 和 RTT，平均毫秒数为 sum / OK |
+| `net stats` | 在状态信息后显示换帧数、丢帧数、主机跳帧数及有效帧率 |
+| `net cancel` | 取消当前网络任务。空闲时显示 `Idle` |
+
+## 3 文件与编辑器
+
+`/` 对应笔记本仓库旁的 `../lab12-share/`。路径支持绝对路径、相对路径、`.`、`..`。含空格的路径直接输入，特殊名称用 `ls` 显示的 `#编号`。首次演示用空目录，重测时换一个未占用的名称。
+
+| 板端命令 | 操作与预期 |
+| --- | --- |
+| `pwd`、`ls [PATH]` | 查看当前位置和目录。`ls /` 应有 `notes/`、`media/`、`src/` |
+| `cd [PATH]` | 切换目录，省略路径回到 `/`。先执行 `cd /notes` |
+| `mkdir PATH` | `mkdir labtest` 新建目录，再执行 `cd labtest` |
+| `edit FILE` | `edit seed.txt`，输入 `BLUE47`，Ctrl+S，看到 `Saved` 后按 Esc |
+| `cat FILE` | `cat seed.txt` 应显示 `BLUE47`。同时在笔记本核对 `notes/labtest/seed.txt` |
+
+- **编辑器**支持 2 KiB ASCII 文本。Enter 换行，方向键与翻页键移动，Home / End 到行首尾，Ctrl+Home / End 到文件首尾。Shift 选择及 Ctrl+A/C/X/V 同命令行。Esc 先取消选区，有未保存修改时再按提示连续两次 Esc 放弃。
+- **长输出**中 `ls`、`cat`、`ask` 提示翻页时按空格继续，Esc 或 Ctrl+C 退出。文件提交期间请等结果，出现 `CONFLICT` 时保留草稿并核对笔记本版本。
+
+## 4 图片、GIF 和视频
+
+| 板端命令 | 操作与预期 |
+| --- | --- |
+| `view FILE` | `view /media/test.png` 检查等比黑边。支持 PNG、JPG/JPEG、BMP，也可看动图或视频首帧 |
+| `play [FPS] FILE` | `play /media/demo.gif` 按原帧间隔播放一次。MP4、MOV、M4V 可选 10、20、30 fps，默认 20，无音频 |
+| `play 20 /media/clip.mp4` | 播放时空格暂停或继续。图片与视频都用 Esc / Ctrl+C 退出。完整播完 60 秒后用 `net stats` 查看，目标至少显示 1,140 帧 |
+
+## 5 英文文件 Agent
+
+等待笔记本显示 `[ask] ready gpt-6.3-astra low`。**普通 `ask` 能按需上传当前目录及子目录的文本并直接修改文件。** 请先 `cd /notes/labtest`，确认 `seed.txt` 已保存且 `out.txt` 尚不存在。取消无法撤销已落盘的修改。
+
+| 板端命令 | 操作与预期 |
+| --- | --- |
+| `ask QUESTION` | `ask Read seed.txt and copy its code to out.txt`。等回答完成，用 `cat out.txt` 检查 `BLUE47` |
+| `ask Append OK to that file` | 自动承接上文。再用 `cat out.txt` 确认保留原文并追加 `OK` |
+| `ask + QUESTION` | 显式追问，缺少上文时提示 `No previous question` |
+| `asksave NAME.txt` | `asksave reply.txt` 新建 `/notes/reply.txt`，不覆盖，5 分钟内有效。提问失败或取消后仍可能保存上一条回答，用 `cat /notes/reply.txt` 核对 |
+| `askfile FILE` | `askfile seed.txt` 预览路径和大小，Y 确认，N 取消。仅解释该快照，非空 ASCII，最多 2 KiB |
+| `ask /new` | 清空问答上下文和待保存回答，磁盘文件保留 |
+
+同目录自动保留最近 6 轮读完的问答，空闲 20 分钟、换目录提问、确认 `askfile` 或重连后清空。Agent 可列目录、新建子目录、读写最多 16 KiB 的 ASCII 文件。等待回答时可执行 `time` 等本地命令，Esc 或无选区 Ctrl+C 取消。
+
+## 6 C++ 下载与拔线运行
+
+目标名仅支持 `demo`、`ok`、`loop`，始终读取 `/src/目标名.cpp`。下表预期输出对应原版示例。
+
+| 板端命令 | 操作与预期 |
+| --- | --- |
+| `build NAME` | `build demo` 重新编译，记录 `Built` 后的镜像号 |
+| `load NAME` | `load demo` 下载，看到 `Loaded, CRC OK` 且镜像号一致后拔网线 |
+| `run NAME` | `run demo` 离线显示 `fib(12) = 144`、`Exit 0`，再用 `hello` 验证已返回终端 |
+| `netboot NAME` | 接线并重新握手。优先用服务缓存，无缓存才编译，随后下载执行。`netboot ok` 得 `OK` 和 `Exit 7`，`netboot loop` 约 5 秒后显示 `App watchdog` |
+| SW1 置 1，SW0 置 1 再回 0 | 自动尝试一次 `netboot demo`。无服务时应超时返回，`hello` 仍可用。结束后将 SW1 拨回 0 |
+
+改源码后先 `build`。独立编译自检不填充运行中服务的缓存。构建或下载时 Esc / Ctrl+C 取消。应用返回后终端重新初始化，丢失草稿、历史、剪贴板、当前目录与会话，再次运行要先加载。
+
+## 7 收尾与故障定位
+
+- **无响应**　先查 `net status` 和网线，再查专用网卡地址、UDP 4012 与服务窗口。用 `net probe` 判断服务，板端未实现 ICMP ping。
+- **Busy**　等待或取消前一项任务。**媒体黑屏**先试 `bars`，再查 FFmpeg、文件名和 UDP 4013。**Agent 不可用**检查 CLI 登录和模型权限。**Build first** 先在板端编译。
+- **收尾**　保存文件和回答，将 SW1 置 0，在 PowerShell 按 Ctrl+C 停止服务。服务重启后重新握手，编译缓存和未保存回答不会保留。
+
+| 实板记录 | 填写结果 |
+| --- | --- |
+| 离线与文件 | □ 输入与回滚　□ 复制 `144`　□ 双端文件一致 |
+| 网络与媒体 | OK ____ / 1000　重试 ____　平均 ____ ms　60 秒 ____ 帧 |
+| Agent 与 C++ | □ 追问修改　□ 拔线运行　□ 看门狗恢复　□ 自动引导 |

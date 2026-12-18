@@ -1,119 +1,119 @@
-# NJU DLCOEXP Lab 12 · RV32I 终端
+# NJU DLCOEXP Lab 12 · FPGA 网络终端
 
-**首次使用请看 [Agent 版使用说明](docs/usage.md)**。终端 `ask` 固定使用 `gpt-6.3-astra` 轻度推理，自动衔接英文问答。Agent 能按需读取和直接修改 `pwd` 下的文本文件，建议先 `cd /notes` 再试用。请把敏感文件移出共享区。详见 [文件权限、上下文与协议](docs/m5.md)。
+在 **Nexys A7-100T** 上运行的五级流水线 RV32I 计算机。接入 USB 键盘和 VGA 显示器即可离线使用。用一根网线直连笔记本后，终端还可以读写本地文件、播放媒体、调用 Codex，以及下载并执行 C++ 程序。
 
-在 Nexys A7-100T 上运行的五级流水线 RISC-V 计算机。通过 USB 键盘输入命令，CPU 执行裸机 C 程序，结果显示在 VGA 屏幕上。仓库包含完整 RTL、字模、固件镜像、仿真模型和预编译位流。
+**[操作与验收手册](docs/usage.md)** · [上板位流](build/lab12_top.bit) · [Vivado 工程](lab12.xpr) · [主机服务](host/lab12d.mjs)
 
-[上板位流](build/lab12_top.bit) · [Vivado 工程](lab12.xpr) · [命令实现](firmware/main.c) · [系统测试](sim/lab12_top_test.v)
+![XSim 采集的 640×480 VGA 帧，显示 hello、time、fib 10 和当前版 help](build/terminal.png)
 
-![640×480 VGA 输出仿真，展示 hello、time、fib 和 help](build/terminal.png)
+## 从哪里开始
 
-当前扩展实现 [路线图](docs/network-roadmap.md) 的 M1、M2、[M3 虚拟文件系统](docs/m3.md)、[M4 图片、GIF 与视频播放](docs/m4.md)、[M5 Codex 英文问答](docs/m5.md) 和 [M6 C++ 网络引导](docs/m6.md)。终端可离线工作。使用网络时请按 [直连与实板验收](docs/m1-m2.md) 配置专用网口，并在笔记本使用 Node.js 22.2 或更新版本运行 `node host/lab12d.mjs`。共享根目录为工程旁边的 `../lab12-share/`。
+| 目标 | 准备 | 第一次验证 |
+| --- | --- | --- |
+| 离线终端 | 接 VGA、USB HOST 键盘、PROG/UART 编程线 | 加载位流，执行 `fib 12`，应显示 `144` |
+| 直连与文件共享 | 专用有线网口、Node.js 22.2+，无 npm 依赖 | `net probe` 显示 `Host online`，`ls /` 列出共享目录 |
+| 图片、GIF、视频 | 笔记本安装 FFmpeg，生成[测试素材](host/make_media.mjs) | `view /media/test.png`，按 Esc 返回 |
+| 英文文件 Agent | 笔记本联网、Codex CLI 已登录，可用 `gpt-6.3-astra` 的 `low` 档 | `cd /notes` 后用 `ask List the files here`，与 `ls` 核对 |
+| C++ 网络引导 | 笔记本有 RV32I 裸机工具链，Windows 使用 WSL 的 Ubuntu | `build demo` → `load demo` → 拔线 → `run demo` |
 
-播放媒体需要笔记本上的 FFmpeg。可先运行 `node host/make_media.mjs` 生成测试素材，再在板端用 `view media/test.png` 和 `play media/clip.mp4` 验收。`bars` 可离线测试 VGA。
+### 三步启动
 
-使用问答前，在启动服务的终端运行 `node host/codex.mjs --check` 检查 CLI 路径、版本与登录状态。Windows 支持自动查找 Codex 桌面应用内置的 CLI。用 `node host/tests/ask_test.mjs` 做离线测试，追加 `--live` 可通过本机 UDP 回环提交一个固定的英文问题。仅在可信直连网口上启动服务。
+1. **上板**　SW1 置 0。用 Vivado Hardware Manager 的 Open Target → Auto Connect → Program Device 加载 [lab12_top.bit](build/lab12_top.bit)。SW0 拨到 1 再回 0，LED0 亮后等待 `>`，键入 `help`。
+2. **可选直连**　将笔记本专用以太网口设为 `192.168.77.1/30`，开发板固定为 `192.168.77.2`。在仓库根目录运行 `node host/lab12d.mjs`，保持窗口打开。仅 Codex 需要访问互联网。详见[准备与接线](docs/usage.md#2-笔记本与网线)。
+3. **板端确认**　依次执行 `net status`、`net connect`、`net probe`。看到 `Host online` 后再测文件、媒体和编译。Agent 另等主机打印 `[ask] ready gpt-6.3-astra low`。
 
-网络引导使用 [C++ SDK](apps/sdk/) 和笔记本上的 RV32I 裸机工具链。Windows 主机使用 WSL 的 Ubuntu。先运行 `node host/build.mjs` 检查交叉编译器，再按 [M6 演示步骤](docs/m6.md) 启动服务。板端执行 `build demo` 和 `load demo`，确认 CRC 通过后，即可拔掉网线并执行 `run demo`。
+> **共享范围**　板端 `/` 映射到仓库同级的 `../lab12-share/`，内有 `notes/`、`media/`、`src/`。仅用可信直连网口，协议没有身份认证或加密。普通 `ask` 可以按需将当前目录及子目录的文本提交给模型并直接写回。演示时先进入独立练习目录，私密文件留在共享区外。
 
-## 快速上板
+## 软硬件分工
 
-1. 将显示器接到 VGA 口，键盘接到 USB HOST 口，编程线接到 PROG/UART 口。
-2. 在 Vivado Hardware Manager 中依次选择 **Open Target → Auto Connect → Program Device**，加载 [lab12_top.bit](build/lab12_top.bit)。
-3. 保持 SW1 为 0，将 SW0 拨到 1 再拨回 0。LED0 亮起后，等待屏幕出现 `> `，输入 `help` 并按 Enter。
+| 模块 | 开发板 | 笔记本 | 详细说明 |
+| --- | --- | --- | --- |
+| M1 终端 | PS/2 事件、编辑、剪贴板、回滚、VGA 扫描 | 无需主机 | [键盘与终端](docs/m1-m2.md) |
+| M2 网络 | RMII、ARP、IPv4、UDP、握手与重试 | 单板会话、去重、回复缓存 | [直连与测试](docs/m1-m2.md) |
+| M3 文件 | 路径、分页、全屏编辑 | 路径检查、版本校验、保存 | [文件系统](docs/m3.md) |
+| M4 媒体 | 校验分片，双缓冲换帧，放大至 640×480 | FFmpeg 解码并发送 160×120 RGB332 帧 | [媒体协议](docs/m4.md) |
+| M5 Agent | 发送当前目录和问题，分段显示英文回答 | 预热 CLI、维护对话、按需调用目录工具 | [权限与问答](docs/m5.md) |
+| M6 网络引导 | 下载镜像、读回验证 CRC、执行、看门狗恢复 | 交叉编译 C++17、生成并缓存镜像 | [应用与引导](docs/m6.md) |
 
-| 命令 | 结果 |
+### 工程导航
+
+- [board/](board/) 和 [lab12.xdc](lab12.xdc) 连接时钟、复位、键盘、VGA、网口与引脚。
+- [rtl/cpu/](rtl/cpu/) 和 [rtl/soc/](rtl/soc/) 实现处理器、存储器、计时器与应用加载器。[keyboard](rtl/keyboard/)、[vga](rtl/vga/) 和 [net](rtl/net/) 实现外设。
+- [firmware/main.c](firmware/main.c) 是命令入口。[firmware/](firmware/) 包含裸机驱动与随工程提交的 `program.mem`、`data.mem`。
+- [host/](host/) 包含笔记本端 Node.js 服务与测试。[apps/](apps/) 提供三个默认程序和 [SDK](apps/sdk/)。实际编译读取共享区的 `/src/目标名.cpp`，缺少文件时才从示例补齐。
+- [sim/](sim/) 提供键盘、以太网对端和整机自检。[build/](build/) 存放位流与仿真截图。[阶段路线图](docs/network-roadmap.md) 保留设计过程。
+
+<details>
+<summary>时钟、显存和 CPU 地址表</summary>
+
+板载 100 MHz 时钟分频得到 CPU 与 VGA 的 25 MHz 和 RMII 的 50 MHz。CPU 在下降沿推进流水线，存储器和外设在上升沿采样。终端每行显示 68 个正文字符。显存每行跨距 128 格，物理行 0–126 用于正文和回滚，第 127 行保存标题。
+
+| 字节地址 | 用途 |
 | --- | --- |
-| `help` | 列出命令、参数和说明 |
-| `hello` | 输出 `Hello World!` |
-| `time` | 显示从最近一次复位起经过的整秒数 |
-| `fib 10` | 输出 `55`。采用 F(0) = 0 和 F(1) = 1，参数范围为 0–47 |
-| `fib 48` | 提示 `Usage: fib n (0..47)` |
-| `keys` | 查看编辑、选择、复制与翻页快捷键 |
-| `net status`、`net connect`、`net probe` | 查看链路和计数器、重新握手、查询主机服务 |
-| `net echo hello`、`net test 1000`、`net cancel` | 回显文本、批量测量、取消任务 |
-| `pwd`、`ls [path]`、`cd [path]` | 查看当前目录、列目录、切换目录 |
-| `mkdir notes/demo`、`cat notes/demo.txt` | 新建目录、分页查看文本 |
-| `edit notes/demo.txt` | 打开或新建 2 KiB 以内的 ASCII 文件，Ctrl+S 保存，Esc 退出 |
-| `bars`、`view media/test.png` | 查看本地彩条或共享目录中的图片 |
-| `play media/demo.gif`、`play 20 media/clip.mp4` | 播放 GIF 或短视频，空格暂停与继续，Esc 或 Ctrl+C 退出 |
-| `net stats` | 查看网络计数、换帧次数、丢帧数和平均帧率 |
-| `ask Why is fib 12 equal to 144?` | 向 Codex 提问，等待期间可运行本地命令。空格翻页，Ctrl+C 取消 |
-| `ask Save that explanation to fib.txt` | 根据上文在当前目录写入文件。用 `cat fib.txt` 检查结果 |
-| `ask /new` | 清空问答上下文和待保存回答，保留磁盘文件 |
-| `askfile src/demo.cpp` | 查看文件路径与字节数，按 Y 提交该文件让 Codex 用英文解释，按 N 取消 |
-| `asksave fib.txt` | 将最近一次回答新建保存到 `/notes/fib.txt`，不覆盖已有文件 |
-| `build demo` | 在笔记本交叉编译共享目录的 `src/demo.cpp` |
-| `load demo`、`run demo` | 分段下载、读回校验，随后在板上离线运行 |
-| `netboot demo` | 使用已构建镜像或首次编译后直接加载运行。SW1 为 1 时板级复位自动尝试一次 |
-| 未知命令 | 输出 `Unknown Command` |
+| `0x00000000`、`0x00010000` | 终端指令 ROM、应用指令 RAM，各 32 KiB |
+| `0x00100000`、`0x00110000` | 终端数据 RAM 16 KiB、应用数据 RAM 32 KiB |
+| `0x00200000` | 字符显存 32 KiB，每格 16 位，低字节字符，高字节样式 |
+| `0x00208000`、`0x00208004` | 显示起始行、显示使能与光标位置 |
+| `0x00300000`–`0x0030000C` | 键盘就绪、读取、出队、丢弃计数 |
+| `0x00400000`、`0x00400004` | 运行秒数、毫秒数 |
+| `0x00500000`、`0x00500024`–`0x00500038` | 网络控制、媒体状态与统计 |
+| `0x00501000`、`0x00502000`、`0x00503000` | 控制接收、发送、媒体接收缓冲区，各 2 KiB |
+| `0x00600000`、`0x00601000`、`0x00610000` | 应用控制、输出缓存、指令加载窗口 |
 
-每条命令最多 127 个字符。Backspace 可跨自动换行删除本次输入。Page Up 和 Page Down 每次翻动最多 29 行，屏幕之前还能保留 98 行历史。回看时光标隐藏，继续输入会返回原命令行。复位会清空历史。
+</details>
 
-使用方向键、Home、End、Delete 和 Ctrl+方向键编辑。按住 Shift 移动即可选择。Ctrl+A/C/X/V 对应全选、复制、剪切和粘贴。无选区时 Ctrl+C 取消任务或清空输入。Ctrl+Shift+↑ 进入输出浏览模式，Shift+方向键选择历史文本，Ctrl+C 复制，Esc 返回草稿。
+## 构建与回归
 
-## 工程结构
+目标器件为 `xc7a100tcsg324-1`，已使用 Vivado 2020.2 验证。直接上板可使用现成位流。修改固件后，先在 Linux 或 WSL 中用 GNU Make、Python 3 和 RISC-V 裸机 GCC 更新镜像。仅修改主机服务时，重启该服务并在板端重新握手即可。
 
-| 路径 | 职责 |
-| --- | --- |
-| [board](board/) · [lab12.xdc](lab12.xdc) | 板级顶层、时钟、复位和引脚约束 |
-| [rtl/cpu](rtl/cpu/) | RV32I 五级流水线、寄存器堆、前转和暂停 |
-| [rtl/soc](rtl/soc/) | 指令 ROM、数据 RAM、应用加载器、看门狗、地址译码、计时器 |
-| [rtl/keyboard](rtl/keyboard/) | PS/2 帧接收、扫描码译码、16 位事件队列 |
-| [rtl/vga](rtl/vga/) | 字符显存、字模、光标、VGA 扫描时序和媒体双缓冲 |
-| [rtl/net](rtl/net/) | PHY 管理、RMII MAC、双时钟收发缓冲和媒体分片重组 |
-| [host](host/) | 笔记本 UDP 服务、FFmpeg 解码、Codex 问答、交叉编译服务和主机测试 |
-| [apps](apps/) | 单文件 C++ 示例、启动汇编、链接脚本和输出接口 |
-| [firmware](firmware/) | 启动汇编、链接脚本、终端驱动、命令解析和初始化镜像 |
-| [sim](sim/) | PS/2 键盘、RMII 对端模型和系统级自检 |
-| [build](build/) | 可直接上板的位流与 VGA 仿真截图 |
+```sh
+make -B -C host/tests check
+make -B -C firmware
+```
 
-## 从源码运行
-
-目标器件为 `xc7a100tcsg324-1`，使用 Vivado 2020.2。可直接打开 `lab12.xpr`，也可在已配置 Vivado 的终端中从仓库根目录运行以下命令。
+固件默认使用 `riscv64-unknown-elf-` 前缀，工具链需在 PATH 中。使用其他前缀时可指定 `CROSS=riscv32-unknown-elf-`。在已配置 Vivado 的终端从仓库根目录执行以下命令。
 
 ```sh
 vivado -mode batch -source run_simulation.tcl
 vivado -mode batch -source build_board.tcl
 ```
 
-两个脚本均调用 [create_project.tcl](create_project.tcl) 加载源文件。工程文件缺失时会自动创建。仿真通过时打印 `PASS lab12_top_test`，布线、位流生成和时序检查通过后打印 `LAB12_BITSTREAM_PASS`，生成 `build/lab12_top.bit`。
+整机仿真的通过标志是 `PASS lab12_top_test`。构建完成时应出现 `LAB12_BITSTREAM_PASS`，并更新 `build/lab12_top.bit`。只改应用 C++ 源码时，在板端重新 `build` 和 `load` 即可。
 
-### 修改固件
+<details>
+<summary>笔记本端回归命令</summary>
 
-工程自带 [指令镜像](firmware/program.mem) 和 [数据镜像](firmware/data.mem)。修改 C 或汇编后，在 Linux 或 WSL 下使用 GNU Make、Python 3 和 RISC-V 裸机 GCC 重新生成两份镜像，再运行上述仿真与构建命令。
+在仓库根目录逐项运行。测试使用临时共享目录和本机回环地址，按顺序占用 UDP 4012、4013。默认不向在线模型提问。最后两项分别需要交叉工具链和 FFmpeg。
 
-```sh
-make -C firmware
+```powershell
+node host/tests/recovery_test.mjs
+node host/tests/fake_board.mjs
+node host/tests/files_test.mjs
+node host/tests/ask_test.mjs
+node host/tests/ask_server_test.mjs
+node host/tests/agent_test.mjs
+node host/tests/build_test.mjs
+node host/tests/media_test.mjs --minute
 ```
 
-默认工具前缀为 `riscv64-unknown-elf-`，编译目标为 RV32I / ILP32。使用另一种工具前缀时可运行 `make -C firmware CROSS=riscv32-unknown-elf-`。
+可选的 `node host/tests/ask_test.mjs --live` 和 `node host/tests/agent_test.mjs --live` 会使用当前登录账号的额度，分别测试真实英文回答和两轮文件操作。
 
-## 软硬件接口
-
-100 MHz 板载时钟四分频后经 BUFG 驱动 25 MHz 的 CPU 和 VGA，二分频后驱动 50 MHz 的 RMII 收发逻辑。CPU 在下降沿推进流水线，存储器和外设在上升沿采样。按键事件进入 FIFO 后，软件依次查询、读取、确认出队，再把字符和颜色属性写入显存。
-
-| 字节地址 | 用途 |
-| --- | --- |
-| `0x00000000` | 32 KiB 指令 ROM，复位入口 |
-| `0x00010000` | 32 KiB 应用取指区，固定入口 |
-| `0x00100000` | 16 KiB 数据 RAM，存放常量、变量和栈 |
-| `0x00110000` | 32 KiB 应用数据 RAM，至少保留 4 KiB 栈 |
-| `0x00200000` | 32 KiB 字符显存，每格 16 位，低字节为 ASCII，高字节为显示样式 |
-| `0x00208000` | 当前显示的第一行，范围为 0–126 |
-| `0x00208004` | 位 15 使能显示，位 14 隐藏光标，位 13–7 和 6–0 指定物理行与列 |
-| `0x00300000`、`0x00300004`、`0x00300008` | 键盘就绪、队首数据和出队确认 |
-| `0x0030000C` | 键盘事件丢弃计数 |
-| `0x00400000`、`0x00400004` | 32 位运行秒数和毫秒数 |
-| `0x00500000` | 网络状态与收发控制，详见 [寄存器表](docs/m1-m2.md) |
-| `0x00500024`–`0x00500038` | [媒体控制、收片位图和换帧统计](docs/m4.md) |
-| `0x00501000`、`0x00502000`、`0x00503000` | 控制接收、发送、媒体接收，各 2 KiB |
-| `0x00600000`、`0x00601000`、`0x00610000` | [应用控制、输出缓存和指令加载窗口](docs/m6.md) |
-
-显存每行跨距为 128 格。物理行 0–126 构成环形缓冲区，物理行 127 保存标题。VGA 每次显示 29 行正文，回看时只移动显示起点。具体实现见 [终端驱动](firmware/terminal.c) 和 [VGA 显存控制器](rtl/vga/vga_mmio.v)。
+</details>
 
 ## 验证范围
 
-详见 [M6 网络引导验证](docs/m6.md)、[M5 问答与授权流程](docs/m5.md)、[M4 测试记录及实板步骤](docs/m4.md)、[M3 文件系统操作和测试](docs/m3.md) 与 [M1/M2 网络验收记录](docs/m1-m2.md)。
+下表对应 Agent 版。推荐使用同一提交中的位流与服务。可在 PowerShell 执行 `Get-FileHash build/lab12_top.bit` 核对 SHA-256。
 
-系统测试通过 PS/2 输入帧执行命令，检查显存内容和整帧 VGA 像素顺序，覆盖退格、连续命令、参数边界、历史覆盖、翻页后恢复输入、复位、选区剪贴与网络收发。仿真缩短了计时周期，实板每 2500 万个时钟计一秒。
+```text
+56E6147E34468460F0C59689E2C88EE11A117B09B18B458BE667DB0DBBFEE2EA
+```
+
+| 项目 | 当前 Agent 版结果 |
+| --- | --- |
+| 固件与主机 | 7 组 C 测试、8 组 Node.js 测试通过，包含真实交叉编译、文件冲突和会话恢复 |
+| 本机回环 | 1,000 次回显全部收到，重试 0 次。60 秒视频在模拟换帧时钟下显示 1,200 帧 |
+| 既有整机仿真 | XSim 通过键盘、VGA、网络、媒体、问答、应用启动和故障恢复 |
+| 布局布线 | 3,329 LUT、2,624 寄存器、49/135 BRAM、0 DSP。建立余量 +0.479 ns，保持余量 +0.025 ns |
+| 现场待验 | 物理链路、实际帧率与往返时间、键盘和显示器兼容性、板端 Agent 读写、拔线执行 |
+
+[按手册逐项验收并记录实板数据](docs/usage.md)
