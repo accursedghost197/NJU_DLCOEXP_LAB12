@@ -72,10 +72,14 @@ export function image(elf) {
   return {id,header,segments:[code,data]}
 }
 
-export function compile(files,name) {
+function snapshot(files,name) {
   target(Buffer.from(name))
   const sample=fs.readFileSync(path.join(root,'apps',name+'.cpp'))
-  const source=files.cppSource(name,sample).replace(/^[ \t]*#[ \t]*include[ \t]*"io\.h"[ \t]*\r?$/gm,'')
+  return files.cppSource(name,sample)
+}
+
+export function compile(files,name,input=snapshot(files,name)) {
+  const source=input.replace(/^[ \t]*#[ \t]*include[ \t]*"io\.h"[ \t]*\r?$/gm,'')
   // The SDK header is force-included. No arbitrary includes or assembler.
   requireThat(!/#|%:|\\(?:\r?\n|[uU])|\b_*asm_*\b/.test(source),'Only io.h and simple C++ allowed')
   const dir=path.join(root,'build','apps')
@@ -124,14 +128,20 @@ export function builds(files,compileJob=compile) {
       const name=target(b)
       requireThat(!job?.work,'Build busy')
       const next={ticket:randomBytes(4)}
-      if (type===BOOT && images.has(name)) next.app=images.get(name)
+      const previous=images.get(name)
+      // A failed read or rebuild must never leave an old image loadable.
+      images.delete(name)
+      const source=snapshot(files,name)
+      if (type===BOOT && previous?.source===source) {
+        next.app=previous
+        images.set(name,previous)
+      }
       else {
-        images.delete(name)
-        const work=compileJob(files,name)
+        const work=compileJob(files,name,source)
         next.work=work
         work.result.then(app=>{
           if (job!==next) return
-          images.set(name,app)
+          images.set(name,{...app,source})
           next.app=app
           next.work=null
         },err=>{

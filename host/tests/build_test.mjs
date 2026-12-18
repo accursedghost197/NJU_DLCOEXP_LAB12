@@ -90,14 +90,16 @@ try {
   console.log('PASS real UDP build and load match the C++ image executed in RTL',head.readUInt32BE(8))
   // Alter the file after the build starts. The image must use the snapshot.
   fs.writeFileSync(file,'volatile int a[300]={12}; extern "C" int app_main(){return a[0];}')
-  const next=await rpc(BUILD,'demo')
+  // BOOT must not reuse the earlier image when the source changes.
+  const next=await rpc(BOOT,'demo')
+  assert.deepEqual(await rpc(BOOT,'demo',null,seq),next)
   fs.writeFileSync(file,'this is invalid C++')
   const second=await check(next)
   assert.ok(second.readUInt32BE(20)>1024)
   assert.notEqual(head.readUInt32BE(8),second.readUInt32BE(8))
   await download(second)
   await rpc(CHUNK,part(head,0,0),/Stale image/)
-  await assert.rejects(check(await rpc(BUILD,'demo')),/Build failed/)
+  await assert.rejects(check(await rpc(BOOT,'demo')),/Build failed/)
   await rpc(MANIFEST,'demo',/Build first/)
   fs.writeFileSync(file,'volatile int big[8192]; extern "C" int app_main(){return big[0];}')
   await assert.rejects(check(await rpc(BUILD,'demo')),/Build failed/)
@@ -114,6 +116,21 @@ try {
   assert.ok(stopped)
   assert.throws(()=>fake.dispatch(CHECK,key),/Stale/)
   assert.throws(()=>fake.dispatch(MANIFEST,Buffer.from('demo')),/Build first/)
+  let starts=0
+  const cached=builds(files,()=>({result:Promise.resolve({id:++starts,header:head})}))
+  const boot=async()=>{
+    const id=cached.dispatch(BOOT,Buffer.from('demo'))
+    await sleep(1)
+    assert.deepEqual(cached.dispatch(CHECK,id),head)
+  }
+  fs.writeFileSync(file,'int x=1;')
+  await boot()
+  await boot()
+  assert.equal(starts,1)
+  fs.writeFileSync(file,'int x=2;')
+  await boot()
+  assert.equal(starts,2)
+  console.log('PASS netboot reuses identical content and refreshes same-size source edits')
   console.log('PASS source snapshot, multiple chunks, replay, stale image, compiler errors, oversize and cancellation')
 } finally {
   socket?.close()
