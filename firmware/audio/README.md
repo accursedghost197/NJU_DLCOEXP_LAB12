@@ -1,8 +1,9 @@
-# 音频集成：terminal → audio → play / synth
+# 音频集成：terminal → audio → play / synth / daw
 
 本目录的公共控制层把原 `audio-decoder`（完整多轨乐谱）和 `synth`
-（单旋律循环合成器）接入最终 terminal 固件。两套 DSP 仍保持独立副本与
-`asy_` 符号隔离；只有本目录的 `audio_app.c` 同时认识它们的公共入口。
+（单旋律循环合成器）以及新增的 `simple-daw`（12 轨循环 DAW）接入最终
+terminal 固件。各引擎保持独立源码与符号；只有本目录的 `audio_app.c`
+同时认识它们的公共入口。
 
 ## 使用
 
@@ -13,6 +14,7 @@ terminal 的 `help/hello/time/fib` 暂不可用，退出后立即重新初始化
 |---|---|
 | `play` | 用 decoder 从头完整播放当前乐谱**一遍**；结束自动返回 audio HOME |
 | `synth` | 用 synth 循环播放单旋律，进入四页全参数音色编辑界面 |
+| `daw` | 进入两层循环 DAW：12 轨总览 / 单轨钢琴卷帘，详见 [simple-daw/README.md](simple-daw/README.md) |
 | `quit` | 离开 audio，回到正常 terminal 提示符（HOME 与 synth 普通输入行可用） |
 
 ### 退出 audio（quit / Ctrl+C）
@@ -20,9 +22,10 @@ terminal 的 `help/hello/time/fib` 暂不可用，退出后立即重新初始化
 - **`quit` + Enter**：在 audio HOME 或 synth 的普通命令输入行输入 `quit` 回车，
   丢弃未保存的 synth 修改并直接退出 audio、回到 terminal。`quit` 不再只回 audio
   HOME。
-- **Ctrl+C**：在 audio 任意界面——HOME、player、synth 的参数页/BANK 列表页，
-  以及 HOME/synth 正在编辑命令输入时——都直接退出 audio、回到 terminal；不再只清
-  输入或只回 HOME。
+- **Ctrl+C**：在 HOME、player、synth 的参数页/BANK 列表页，以及 HOME/synth
+  正在编辑命令输入时，都直接退出 audio、回到 terminal。DAW 是例外：其
+  Ctrl+C（任意一层）或总览页 `quit` 先停止 DAW、把 PWM 停到 MID，回到
+  audio HOME；再在 HOME Ctrl+C/`quit` 才退出到 terminal。
 - **`play`**：任意时刻 Ctrl+C 立即退出到 terminal；不按 Ctrl+C 则整曲播完后
   自动回到 audio HOME（不会自动退出），可再 `quit` 或 Ctrl+C 离开。
 - player 没有命令输入行，提前退出用 Ctrl+C；BANK 列表页普通字符不进入命令输入，
@@ -61,6 +64,23 @@ Ctrl+C 都退出 audio 回 terminal；BANK 列表页的退出键是 Ctrl+C。每
 效果参数恢复默认值、工作副本按既有规则重建（未保存修改不保留）；已保存音色库
 留在 `.data` 中，跨模式切换保留，复位后恢复初始镜像。
 
+### DAW
+
+`daw` 与 `play`/`synth` 平行，进入后有两个严格分层的命令页：
+
+| 页面 | 命令 |
+|---|---|
+| OVERVIEW | `new [tone]`、`tone <t> <name>`、`del <t>`、`bpm <40..300>`、`enter <t>`、`quit` |
+| TRACK | `set <start> <len> <pitch>`、`many <start> <len> <interval> [count] <pitch>...`、`undo`、`back`；查看 `bar/next/prev/up/down` |
+
+固定 4/4、8 小节、128 个十六分音符格，最多 12 条单声部轨道；总览页显示
+12 轨基本信息，轨道页按小节显示钢琴卷帘。音色只读复用 decoder 的 18 条
+预置。BPM 和音符编辑均可在播放中生效且不重启循环。`set`/`many`/`undo`
+通过影子缓冲整批提交；只有本次轨道页访问中的最近一次音符编辑可撤销，
+`back` 或 `Esc` 返回总览时清除。DAW 的 `quit` 或 Ctrl+C 回 audio HOME。
+实现、命令细节、完整预算与测试数据见
+[simple-daw/README.md](simple-daw/README.md)。
+
 ### 页面与全部参数
 
 - `FX`：`delay_ms`、`delay_sounds`、`delay_decay`、`detune_sounds`、`detune_cents`。
@@ -93,7 +113,7 @@ LFO 周期单位 16 ms，都是已批准的音色记录整数档位；`s` 是电
 
 ### 整曲播放的实时调度
 
-控制层的取键、屏幕刷新和两套 DSP 共用 50 MHz CPU 的每样本约 2268 周期预算。
+控制层的取键、屏幕刷新和三套音频引擎共用 50 MHz CPU 的每样本约 2268 周期预算。
 播放器不在每个空闲样本上重复遍历 30 行的脏标志，也不在出声后整行重排进度：
 
 - `dirty_rows` 记录尚未开始的脏行；没有脏行且当前行已发完时，`ui_put_next`
@@ -129,7 +149,7 @@ LFO 周期单位 16 ms，都是已批准的音色记录整数档位；`s` 是电
 # 最终固件与镜像（工程根目录）
 mingw32-make -C firmware sizes all
 
-# 公共控制层主机端到端测试：真实两套 DSP + 内存 VGA/键盘/音频握手
+# 公共控制层主机端到端测试：真实三套 DSP + 内存 VGA/键盘/音频握手
 mingw32-make -C firmware/audio test
 
 # 两个原子项目原有回归
@@ -153,6 +173,12 @@ player Ctrl+C、synth 编辑输入中 Ctrl+C、synth `quit` 的返回时刻，�
 必要时的 MID(128) 停靠样本，退出后不再取键/写样本，重进时 HOME 全覆盖重绘、
 未保存音色不恢复，以及整曲完整一遍后自动回 HOME。
 
+`test_daw.c`（7,322 项）和 `test_daw_app.c` 覆盖 DAW 引擎和两层控制层：
+12 轨/BPM/128 格边界、18 条音色、影子事务、批量原子校验、访问期撤销、
+70×30 行宽，以及真实 `audio_app_run` 中的建轨→钢琴卷帘编辑→undo→back→
+DAW quit/Ctrl+C 回 audio HOME。DAW 专用 RV32IM 指令级周期模型位于
+`simple-daw/Makefile` 的 `bench`/`bench-app` 目标。
+
 `test_terminal_return.c` 在内存显存上直接驱动真实 `firmware/terminal.c`：先滚动
 旧终端并填满全部 audio 固定屏，再调用 `term_audio_end`，检查标题 `terminal`
 确实重新写入标题行、29 行正文为空白且样式正确、滚动状态和
@@ -173,15 +199,15 @@ RV32IM `-O2 -flto`，256 KiB 指令 ROM，128 KiB 数据 RAM：
 
 | 段 | 字节 | 说明 |
 |---|---:|---|
-| `.text` | 36,792 | 约 35.93 KiB，占指令 ROM 14.04% |
-| `.rodata` | 55,684 | 两套乐谱、音色、查找表、UI 字样、元数据 |
+| `.text` | 64,272 | 约 62.77 KiB，占指令 ROM 24.51% |
+| `.rodata` | 59,872 | 三套乐谱/音色/查找表、DAW 音名与字模字样 |
 | `.data` | 1,312 | 其中运行时 32 槽 `asy_tonebank` 为 1,280 B |
-| `.bss` | 31,740 | 两套引擎状态、回声环、控制层屏幕影子/进度等 |
-| 静态 RAM 合计 | 88,736 | 67.70% |
-| 再加链接脚本强制预留的 8 KiB 栈 | 96,928 | 73.95%，余 34,144 B ≈ 33.34 KiB |
+| `.bss` | 37,328 | 三套引擎状态、回声环、DAW 12 轨影子缓冲、控制层屏幕影子 |
+| 静态 RAM 合计 | 98,512 | 96.20% |
+| 再加链接脚本强制预留的 8 KiB 栈 | 106,704 | 104.20%，余 24,368 B ≈ 23.80 KiB |
 
 进度阈值表和控制器屏幕影子都在 `.bss`；退出时重建 terminal 不需要保存显存快照。
 音色库初始值和可写全局在 `.data`。
-仍远低于 128 KiB，无需压缩或共享两套只读资源。实际片上外设 BRAM 阵列容量固定，
+仍远低于 128 KiB，无需压缩或共享多套只读资源。实际片上外设 BRAM 阵列容量固定，
 固件增长不会像软件那样按字节动态申请更多 BRAM；是否满足时序以 Vivado 构建报告
 为准。当前没有把主机渲染缓冲链接到板端固件。

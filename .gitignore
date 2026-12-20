@@ -5,3 +5,5 @@
 *.str
 /firmware/*.elf
 /firmware/*.bin
+/firmware/terminal.elf.*
+/firmware/audio/simple-daw/build/

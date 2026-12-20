@@ -15,16 +15,18 @@ LDFLAGS = -nostdlib -nostartfiles -Wl,--no-relax,-T,sections.ld,--build-id=none
 
 DEC = audio/audio-decoder/src
 ASY = audio/synth/src
+DAW = audio/simple-daw/src
 DEC_SRC = $(wildcard $(DEC)/dsp/*.c) $(DEC)/config/timbres.c $(DEC)/config/score_brainiac.c
 ASY_SRC = $(wildcard $(ASY)/dsp/*.c) $(ASY)/config/timbres.c $(ASY)/config/score_melody.c \
           $(ASY)/config/tonebank.c
+DAW_SRC = $(wildcard $(DAW)/*.c)
 # 只链接两套引擎的纯计算/资源与一个平台 libc；各项目的 main/hal/board_libc
 # 不进入最终固件。控制层只通过 decoder 的 synth_* 与 synth 的 asy_* 访问它们。
 SRC = startup.S main.c terminal.c audio/audio_app.c audio/audio_board.c \
-      $(DEC)/board_libc.c $(DEC_SRC) $(ASY_SRC)
+      $(DEC)/board_libc.c $(DEC_SRC) $(ASY_SRC) $(DAW_SRC)
 HDR = terminal.h mmio.h audio/audio_app.h $(wildcard $(DEC)/dsp/*.h) \
       $(wildcard $(DEC)/config/*.h) $(ASY)/asy.h $(wildcard $(ASY)/dsp/*.h) \
-      $(wildcard $(ASY)/config/*.h)
+      $(wildcard $(ASY)/config/*.h) $(wildcard $(DAW)/*.h)
 
 .PHONY: all sizes clean
 all: program.mem data.mem

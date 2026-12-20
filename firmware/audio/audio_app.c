@@ -13,6 +13,8 @@
 #include "audio-decoder/src/dsp/progress.h"
 #include "synth/src/asy.h"
 #include "synth/src/dsp/tone.h"
+#include "simple-daw/src/daw.h"
+#include "simple-daw/src/daw_ui.h"
 
 /* decoder 的 synth.h 带它私有的 u8/u16 类型，与 synth 的独立类型同名。
  * 控制层只需要下面四个 C ABI 入口；不在同一翻译单元包含两套私有头。 */
@@ -25,7 +27,7 @@ extern uint8_t synth_sample(uint32_t n);
 #define AUDIO_MID 128u
 
 enum { S_NORMAL = 0, S_PROMPT = 1, S_RESULT = 2, S_ERROR = 3, S_TITLE = 4 };
-enum { M_HOME = 0, M_PLAYER, M_SYNTH };
+enum { M_HOME = 0, M_PLAYER, M_SYNTH, M_DAW_OVERVIEW, M_DAW_TRACK };
 enum { P_FX = 0, P_WAVE, P_ENV, P_LFO, P_BANK };
 
 #define SCREEN_ROWS 30u
@@ -102,6 +104,7 @@ typedef struct {
     uint8_t page;
     uint8_t return_page;
     uint8_t exit_req;
+    uint8_t home_req;
     uint32_t play_n;
     SynthProgress progress;
     unsigned input_len;
@@ -120,6 +123,7 @@ typedef struct {
     unsigned active_col;
     unsigned cursor_row, cursor_col, cursor_visible;
     uint8_t cursor_set;
+    DawUi daw;
 } AudioApp;
 
 static AudioApp g_app;
@@ -449,9 +453,10 @@ static void format_home_row(AudioApp *a, unsigned row, char *b)
     case 16u: put_rule(b); break;
     case 18u: row_text(b, 2u, "play     Play the full song once, then return here."); break;
     case 20u: row_text(b, 2u, "synth    Loop one melody and reshape its sound without stopping."); break;
-    case 22u: row_text(b, 2u, "quit     Leave audio and return to the terminal prompt."); break;
-    case 24u: row_text(b, 2u, "CMDS: play | synth | quit    Ctrl+C: exit audio"); break;
-    case 26u: case 29u: break;
+    case 22u: row_text(b, 2u, "daw      Build looping tracks in a two-level piano-roll TUI."); break;
+    case 24u: row_text(b, 2u, "quit     Leave audio and return to the terminal prompt."); break;
+    case 26u: row_text(b, 2u, "CMDS: play | synth | daw | quit    Ctrl+C: exit audio"); break;
+    case 29u: break;
     case 27u:
         row_text(b, 1u, " audio> ");
         { unsigned i; for (i = 0u; i < a->input_len && 9u + i < 69u; i++) b[9u + i] = a->input[i]; }
@@ -632,6 +637,9 @@ static void format_synth_row(AudioApp *a, unsigned row, char *b)
 static uint8_t format_row(AudioApp *a, unsigned row, char *b)
 {
     unsigned style = S_NORMAL;
+    if (a->mode == M_DAW_OVERVIEW || a->mode == M_DAW_TRACK)
+        return daw_ui_format_row(&a->daw, row, a->input, a->output,
+                                 a->output_style, b);
     row_init(b);
     if (row == 0u || row == 29u) row_hborder(b);
     if (a->mode == M_HOME) {
@@ -720,6 +728,7 @@ static void sync_cursor(AudioApp *a, const AudioPlatform *p)
     unsigned row = 0u, col = 0u, vis = 0u;
     if (a->mode == M_HOME) { row = 27u; col = 9u + a->input_len; vis = 1u; }
     else if (a->mode == M_SYNTH && a->page != P_BANK) { row = 27u; col = 7u + a->input_len; vis = 1u; }
+    else if (a->mode == M_DAW_OVERVIEW || a->mode == M_DAW_TRACK) { row = 27u; col = 7u + a->input_len; vis = 1u; }
     if (!a->cursor_set || row != a->cursor_row || col != a->cursor_col || vis != a->cursor_visible) {
         a->cursor_row = row; a->cursor_col = col; a->cursor_visible = vis; a->cursor_set = 1u;
         p->set_cursor(row, col, vis);
@@ -954,6 +963,7 @@ static void finish_to_home(AudioApp *a)
     a->mode = M_HOME;
     a->player_paint = 0u;
     a->exit_req = 0u;
+    a->home_req = 0u;
     a->active_row = -1;
     a->input_len = 0u;
     a->input_overflow = 0u;
@@ -1004,6 +1014,98 @@ static void start_synth(AudioApp *a)
     mark_all(a);
 }
 
+static void start_daw(AudioApp *a)
+{
+    daw_reset();
+    daw_ui_init(&a->daw);
+    a->mode = M_DAW_OVERVIEW;
+    a->home_req = 0u;
+    a->exit_req = 0u;
+    a->active_row = -1;
+    a->input_len = 0u;
+    a->input_overflow = 0u;
+    a->input[0] = 0;
+    a->output[0] = 0;
+    a->output_style = S_NORMAL;
+    mark_all(a);
+}
+
+static void daw_execute_line(AudioApp *a)
+{
+    char msg[OUT_SIZE];
+    uint8_t style = S_NORMAL;
+    uint8_t old_view = a->daw.view;
+    int act;
+    int was_daw = (a->mode == M_DAW_OVERVIEW || a->mode == M_DAW_TRACK);
+
+    msg[0] = 0;
+    act = daw_ui_command(&a->daw, a->input, a->input_len, msg, sizeof msg, &style);
+    if (msg[0]) set_output(a, style, msg);
+    if (act == DAW_UI_EXIT_DAW) {
+        a->home_req = 1u;
+        return;
+    }
+    if (!was_daw) return;
+    a->mode = (a->daw.view == DAW_UI_TRACK) ? M_DAW_TRACK : M_DAW_OVERVIEW;
+    if (style != S_RESULT) return;
+    if (a->daw.view != old_view) {
+        mark_all(a);
+    } else if (a->daw.view == DAW_UI_TRACK && daw_job_busy()) {
+        /* Roll refreshes once, after the staged edit commits. */
+    } else {
+        mark_all(a);
+    }
+}
+
+static void daw_key(AudioApp *a, int key)
+{
+    if (key == KEY_CTRL_C) {
+        a->home_req = 1u;
+        return;
+    }
+    if (a->mode == M_DAW_TRACK && key == KEY_ESC) {
+        char msg[OUT_SIZE];
+        uint8_t style = S_NORMAL;
+        (void)daw_ui_escape(&a->daw, msg, sizeof msg, &style);
+        if (style == S_RESULT) {
+            set_output(a, style, msg);
+            a->input_len = 0u;
+            a->input_overflow = 0u;
+            a->input[0] = 0;
+            a->mode = M_DAW_OVERVIEW;
+            mark_all(a);
+        } else if (msg[0]) {
+            set_output(a, style, msg);
+        }
+        return;
+    }
+    if (key == '\r') {
+        a->input[a->input_len] = 0;
+        if (a->input_overflow) set_output(a, S_ERROR, "ERR: command too long");
+        else daw_execute_line(a);
+        a->input_len = 0u;
+        a->input_overflow = 0u;
+        a->input[0] = 0;
+        mark_row(a, 27u);
+    } else if (key == '\b' || key == 127) {
+        if (a->input_len) {
+            a->input_len--;
+            a->input[a->input_len] = 0;
+            if (a->input_overflow) a->input_overflow = 0u;
+            mark_row(a, 27u);
+        }
+    } else if (key >= 32 && key <= 126) {
+        if (a->input_len < MAX_INPUT) {
+            a->input[a->input_len++] = (char)key;
+            a->input[a->input_len] = 0;
+            mark_row(a, 27u);
+        } else if (!a->input_overflow) {
+            a->input_overflow = 1u;
+            set_output(a, S_ERROR, "ERR: command too long");
+        }
+    }
+}
+
 static void execute_home(AudioApp *a)
 {
     unsigned start = 0u, len = a->input_len;
@@ -1012,8 +1114,9 @@ static void execute_home(AudioApp *a)
     if (start == len) return;
     if (len - start == 4u && str_eq_n(a->input + start, "play", 4u)) start_player(a);
     else if (len - start == 5u && str_eq_n(a->input + start, "synth", 5u)) start_synth(a);
+    else if (len - start == 3u && str_eq_n(a->input + start, "daw", 3u)) start_daw(a);
     else if (len - start == 4u && str_eq_n(a->input + start, "quit", 4u)) a->exit_req = 1u;
-    else set_output(a, S_ERROR, "ERR: unknown command (use play, synth or quit)");
+    else set_output(a, S_ERROR, "ERR: unknown command (use play, synth, daw or quit)");
 }
 
 static void bank_move(AudioApp *a, int delta)
@@ -1123,7 +1226,8 @@ static void handle_key(AudioApp *a, int key)
     if (a->mode == M_HOME) home_key(a, key);
     else if (a->mode == M_PLAYER) {
         if (key == KEY_CTRL_C) a->exit_req = 1u;
-    } else synth_key(a, key);
+    } else if (a->mode == M_SYNTH) synth_key(a, key);
+    else daw_key(a, key);
 }
 
 typedef struct { uint8_t sample; uint8_t mode; } Frame;
@@ -1134,6 +1238,7 @@ static Frame produce(AudioApp *a)
     f.mode = a->mode;
     if (a->mode == M_PLAYER) f.sample = synth_sample(a->play_n);
     else if (a->mode == M_SYNTH) f.sample = asy_next_sample();
+    else if (a->mode == M_DAW_OVERVIEW || a->mode == M_DAW_TRACK) f.sample = daw_next_sample();
     else f.sample = (uint8_t)AUDIO_MID;
     return f;
 }
@@ -1162,6 +1267,29 @@ static void after_publish(AudioApp *a, Frame f, const AudioPlatform *p)
                     set_player_cell(a, p, 21u, 3u + i, '#');
             }
         }
+    } else if ((f.mode == M_DAW_OVERVIEW || f.mode == M_DAW_TRACK) &&
+               (a->mode == M_DAW_OVERVIEW || a->mode == M_DAW_TRACK)) {
+        if (daw_take_commit_event()) {
+            daw_ui_on_commit(&a->daw);
+            a->mode = (a->daw.view == DAW_UI_TRACK) ? M_DAW_TRACK : M_DAW_OVERVIEW;
+            mark_all(a);
+        }
+        if (daw_take_tick_event()) {
+            if (a->mode == M_DAW_OVERVIEW) {
+                unsigned i;
+                mark_row(a, 2u);
+                for (i = 0u; i < DAW_TRACKS; i++) {
+                    uint32_t sig = daw_ui_overview_sig(i);
+                    if (sig != a->daw.sig[i]) {
+                        a->daw.sig[i] = sig;
+                        mark_row(a, 5u + i);
+                    }
+                }
+            } else {
+                /* Only the play-position field in the track title changes per tick. */
+                mark_row(a, 1u);
+            }
+        }
     }
 }
 
@@ -1178,7 +1306,7 @@ void audio_app_run(const AudioPlatform *platform)
 {
     AudioApp *a = &g_app;
     unsigned i;
-    a->mode = M_HOME; a->page = P_FX; a->return_page = P_FX; a->exit_req = 0u;
+    a->mode = M_HOME; a->page = P_FX; a->return_page = P_FX; a->exit_req = 0u; a->home_req = 0u;
     a->play_n = 0u; a->input_len = 0u; a->input_overflow = 0u; a->input[0] = 0;
     a->output[0] = 0; a->output_style = S_NORMAL;
     a->bank_sel = 0u; a->bank_scroll = 0u; a->active_row = -1; a->active_col = 0u;
@@ -1193,16 +1321,18 @@ void audio_app_run(const AudioPlatform *platform)
         /* 进入播放器时先备好整屏：此时 PWM 仍保持 HOME 的中点静音，不丢样本。 */
         if (a->mode == M_PLAYER && a->player_paint) paint_player_now(a, platform);
         f = produce(a);
+        if (a->mode == M_DAW_OVERVIEW || a->mode == M_DAW_TRACK) daw_service();
         /* 只在已算出本帧样本后取键；一个空档最多一个键、少量显存写入。 */
         key = platform->poll_key();
         if (key >= 0) handle_key(a, key);
-        if (!a->exit_req) {
+        if (!a->exit_req && !a->home_req) {
             for (k = 0u; k < UI_CELLS_PER_STEP; k++) ui_put_next(a, platform);
             sync_cursor(a, platform);
             while (!platform->ready()) {
+                if (a->exit_req || a->home_req) continue;
                 key = platform->poll_key();
                 if (key >= 0) handle_key(a, key);
-                if (!a->exit_req) {
+                if (!a->exit_req && !a->home_req) {
                     for (k = 0u; k < UI_CELLS_PER_STEP; k++) ui_put_next(a, platform);
                     sync_cursor(a, platform);
                 }
@@ -1216,6 +1346,13 @@ void audio_app_run(const AudioPlatform *platform)
             park_audio_output(platform, f.sample);
             finish_to_home(a);      /* 清 UI/输入状态并清 exit_req；不保存音色 */
             return;
+        }
+        if (a->home_req) {
+            /* DAW quit / Ctrl+C returns to audio HOME, not to the terminal. */
+            park_audio_output(platform, f.sample);
+            daw_reset();
+            finish_to_home(a);
+            continue;
         }
         after_publish(a, f, platform);
     }

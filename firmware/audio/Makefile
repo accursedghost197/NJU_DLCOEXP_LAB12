@@ -7,17 +7,23 @@ CFLAGS ?= -std=c99 -O2 -Wall -Wextra -Wshadow -Wstrict-prototypes -Werror
 CPPFLAGS := -DASY_HOST=1 -DHOST_TEST=1
 DEC := audio-decoder/src
 ASY := synth/src
+DAW := simple-daw/src
 DEC_DSP := $(wildcard $(DEC)/dsp/*.c)
 ASY_DSP := $(wildcard $(ASY)/dsp/*.c)
 ASY_CFG := $(ASY)/config/timbres.c $(ASY)/config/score_melody.c $(ASY)/config/tonebank.c
+DAW_SRC := $(wildcard $(DAW)/*.c)
+DAW_HDR := $(wildcard $(DAW)/*.h)
 BUILD := tests/build
 
 .PHONY: test clean
-test: $(BUILD)/test_tone.exe $(BUILD)/test_progress.exe $(BUILD)/test_audio_app.exe \
+test: $(BUILD)/test_tone.exe $(BUILD)/test_progress.exe $(BUILD)/test_daw.exe $(BUILD)/test_audio_app.exe \
+      $(BUILD)/test_daw_app.exe \
       $(BUILD)/test_terminal_return.exe
 	$(BUILD)/test_tone.exe
 	$(BUILD)/test_progress.exe
+	$(BUILD)/test_daw.exe
 	$(BUILD)/test_audio_app.exe
+	$(BUILD)/test_daw_app.exe
 	$(BUILD)/test_terminal_return.exe
 
 $(BUILD):
@@ -29,8 +35,14 @@ $(BUILD)/test_tone.exe: tests/test_tone.c $(ASY_DSP) $(ASY_CFG) $(wildcard $(ASY
 $(BUILD)/test_progress.exe: tests/test_progress.c $(DEC)/dsp/progress.c $(DEC)/dsp/progress.h | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -I. -o $@ tests/test_progress.c $(DEC)/dsp/progress.c
 
-$(BUILD)/test_audio_app.exe: tests/test_audio_app.c audio_app.c audio_app.h $(ASY_DSP) $(ASY_CFG) $(DEC_DSP) $(DEC)/config/timbres.c $(DEC)/config/score_brainiac.c | $(BUILD)
-	$(CC) $(CFLAGS) $(CPPFLAGS) -I. -o $@ tests/test_audio_app.c audio_app.c $(ASY_DSP) $(ASY_CFG) $(DEC_DSP) $(DEC)/config/timbres.c $(DEC)/config/score_brainiac.c
+$(BUILD)/test_daw.exe: simple-daw/tests/test_daw.c $(DAW_SRC) $(DAW_HDR) | $(BUILD)
+	$(CC) $(CFLAGS) $(CPPFLAGS) -I$(DAW) -o $@ simple-daw/tests/test_daw.c $(DAW_SRC)
+
+$(BUILD)/test_audio_app.exe: tests/test_audio_app.c audio_app.c audio_app.h $(ASY_DSP) $(ASY_CFG) $(DEC_DSP) $(DEC)/config/timbres.c $(DEC)/config/score_brainiac.c $(DAW_SRC) $(DAW_HDR) | $(BUILD)
+	$(CC) $(CFLAGS) $(CPPFLAGS) -I. -o $@ tests/test_audio_app.c audio_app.c $(ASY_DSP) $(ASY_CFG) $(DEC_DSP) $(DEC)/config/timbres.c $(DEC)/config/score_brainiac.c $(DAW_SRC)
+
+$(BUILD)/test_daw_app.exe: tests/test_daw_app.c audio_app.c audio_app.h $(ASY_DSP) $(ASY_CFG) $(DEC_DSP) $(DEC)/config/timbres.c $(DEC)/config/score_brainiac.c $(DAW_SRC) $(DAW_HDR) | $(BUILD)
+	$(CC) $(CFLAGS) $(CPPFLAGS) -I. -o $@ tests/test_daw_app.c audio_app.c $(ASY_DSP) $(ASY_CFG) $(DEC_DSP) $(DEC)/config/timbres.c $(DEC)/config/score_brainiac.c $(DAW_SRC)
 
 # 真实 terminal.c 的 audio 固定屏保存/恢复；在内存显存上直接包含该翻译单元。
 $(BUILD)/test_terminal_return.exe: tests/test_terminal_return.c ../terminal.c ../terminal.h | $(BUILD)

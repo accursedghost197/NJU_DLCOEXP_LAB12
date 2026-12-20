@@ -1,6 +1,6 @@
 # NJU DLCOEXP Lab 12 · RV32I 终端
 
-在 Nexys A7-100T 上运行的五级流水线 RISC-V 计算机。通过 USB 键盘输入命令，CPU 执行裸机 C 程序，结果显示在 VGA 屏幕上。终端现已集成实时音频：输入 `audio` 后可以完整播放多轨曲目，或进入单旋律循环合成器编辑全部音色参数并管理 RAM 音色库。仓库包含完整 RTL、字模、固件镜像、仿真模型和编译得到的位流。
+在 Nexys A7-100T 上运行的五级流水线 RISC-V 计算机。通过 USB 键盘输入命令，CPU 执行裸机 C 程序，结果显示在 VGA 屏幕上。终端现已集成实时音频：输入 `audio` 后可以完整播放多轨曲目、进入单旋律循环合成器，或打开可实时编辑的 12 轨循环 DAW。仓库包含完整 RTL、字模、固件镜像、仿真模型和编译得到的位流。
 
 [上板位流](build/lab12_top.bit) · [Vivado 工程](lab12.xpr) · [命令实现](firmware/main.c) · [系统测试](sim/lab12_top_test.v)
 
@@ -19,17 +19,18 @@
 | `time` | 显示从最近一次复位起经过的整秒数 |
 | `fib 10` | 输出 `55`。采用 F(0) = 0 和 F(1) = 1，参数范围为 0–47 |
 | `fib 48` | 提示 `Usage: fib n (0..47)` |
-| `audio` | 进入音频界面：`play` 整曲播一遍，`synth` 进入单旋律合成器；`quit` 或 Ctrl+C 退出并重建普通 terminal |
+| `audio` | 进入音频界面：`play` 整曲播一遍，`synth` 编辑单旋律，`daw` 打开 12 轨循环 DAW |
 | 未知命令 | 输出 `Unknown Command` |
 
-音频界面的键位、命令、全部 27 个参数、`.data` 音色库和测试方法见
+音频界面的键位、命令、synth 全部 27 个参数、`.data` 音色库、12 轨 DAW 和测试方法见
 [音频集成说明](firmware/audio/README.md)。进入 `audio` 后原终端命令不再接收；
 在 audio HOME 输入 `quit`，或在 HOME、播放器、synth（含输入编辑）中按 Ctrl+C，
 都会把音频停在静音，然后重建标题为 `terminal` 的普通界面和新的输入行。VGA
 字符 RAM 对 CPU 只写，退出时无法读回旧画面，所以旧屏幕/回看历史会清空（已保存
 的 synth 音色库和运行秒数仍在）。返回后仍可继续输入 `help`、`time`、`fib`，
 也可再次进入 `audio`。`play` 自然播完一遍自动回 audio HOME；未保存的 synth
-音色修改在退出时丢弃。
+音色修改在退出时丢弃。DAW 的 `quit`/Ctrl+C 先回到 audio HOME，而不是直接
+退出到 terminal。
 
 每条命令最多 127 个字符。Backspace 可跨自动换行删除本次输入。Page Up 和 Page Down 每次翻动最多 29 行，屏幕之前还能保留 98 行历史。回看时光标隐藏，继续输入会返回原命令行。复位会清空历史。
 
@@ -44,9 +45,10 @@
 | [rtl/keyboard](rtl/keyboard/) | PS/2 帧接收、扫描码译码、字符队列 |
 | [rtl/vga](rtl/vga/) | 字符显存、字模、光标和 VGA 扫描时序 |
 | [firmware](firmware/) | 启动汇编、链接脚本、终端驱动、命令解析和初始化镜像 |
-| [firmware/audio](firmware/audio/) | 公共音频控制层、VGA TUI、`.data` 音色库及主机测试；最终固件同时链接下面两个引擎 |
+| [firmware/audio](firmware/audio/) | 公共音频控制层、VGA TUI、`.data` 音色库及主机测试；最终固件同时链接下面三套引擎 |
 | [firmware/audio/audio-decoder](firmware/audio/audio-decoder/) | 完整多轨乐谱播放器与 x86 参考实现，现增加歌曲标题、整曲进度和重播复位 |
 | [firmware/audio/synth](firmware/audio/synth/) | 单旋律循环合成器、回声/detune 与全参数运行时音色；原独立渲染入口保留兼容默认 |
+| [firmware/audio/simple-daw](firmware/audio/simple-daw/) | 12 轨单声部循环 DAW：总览 + 单轨钢琴卷帘、实时命令编辑、访问期一级撤销 |
 | [sim](sim/) | PS/2 键盘模型、音频与乘除法单元测试、系统级自检 |
 | [build](build/) | 可直接上板的位流与 VGA 仿真截图 |
 
@@ -113,7 +115,7 @@ void hal_publish(uint8_t sample)
 
 ### 存储器容量
 
-指令存储器与数据存储器都是 [lab12_memory.v](rtl/soc/lab12_memory.v) 里的普通寄存器数组，靠 `rom_style`、`ram_style` 属性由 Vivado 推断为块 RAM（RAMB36E1），工程中没有 IP 核。当前容量为 256 KiB 指令存储器与 128 KiB 数据存储器，布线后共占 101 块，其中指令 62、数据 32、显存 6、字模 1，约为 xc7a100t 全部 135 块的 75%。时序收敛于 50 MHz 的 CPU 域（+0.84 ns）与 25 MHz 的外设域（约 +28 ns）。块数少于按容量直接估算的 64 + 32 + 8，是因为 Vivado 把指令字里恒为 1 的第 0 位实现成常量，并裁掉了显存中显示逻辑不读的样式位。
+指令存储器与数据存储器都是 [lab12_memory.v](rtl/soc/lab12_memory.v) 里的普通寄存器数组，靠 `rom_style`、`ram_style` 属性由 Vivado 推断为块 RAM（RAMB36E1），工程中没有 IP 核。当前容量为 256 KiB 指令存储器与 128 KiB 数据存储器，布线后共占 101 块，其中指令 62、数据 32、显存 6、字模 1，约为 xc7a100t 全部 135 块的 75%。时序收敛于 50 MHz 的 CPU 域（+0.81 ns）与 25 MHz 的外设域（约 +28 ns）。块数少于按容量直接估算的 64 + 32 + 8，是因为 Vivado 把指令字里恒为 1 的第 0 位实现成常量，并裁掉了显存中显示逻辑不读的样式位。
 
 修改容量必须同步两处，遗漏任何一处都会让镜像与阵列不匹配：
 

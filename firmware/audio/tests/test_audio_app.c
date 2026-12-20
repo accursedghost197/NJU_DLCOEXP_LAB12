@@ -300,7 +300,7 @@ int main(void)
 
     CK(captured[0]); HAS(0, "A U D I O   W O R K B E N C H"); HAS(0, "CMDS: play | synth"); HAS(0, "play"); HAS(0, "synth");
     HAS(0, "quit     Leave audio and return to the terminal prompt.");
-    HAS(0, "CMDS: play | synth | quit    Ctrl+C: exit audio");
+    HAS(0, "CMDS: play | synth | daw | quit    Ctrl+C: exit audio");
     CK(!has_snap(0, "BRAINIAC")); CK(!has_snap(0, "NOTES")); CK(!has_snap(0, "Notes"));
     ROW(0, 0, "+-----"); ROW(0, 29, "+-----");
     CK(snap_cr[0] == 27u && snap_cc[0] == 9u && snap_cv[0] == 1u);
@@ -407,7 +407,7 @@ int main(void)
         for (k = 0u; k < sample_count; k++) CK(samples[k] == 128u);
         CK(next_event == residual_idx);
         next_event = event_count;
-        HAS(0, "A U D I O   W O R K B E N C H"); HAS(0, "CMDS: play | synth | quit");
+        HAS(0, "A U D I O   W O R K B E N C H"); HAS(0, "CMDS: play | synth | daw | quit");
         ROW(0, 27, "audio> qui"); /* input was being edited, not an entered command */
         CK(snap_cr[0] == 27u && snap_cc[0] == 12u && snap_cv[0] == 1u);
         printf("HOME Ctrl+C during input: frame %u -> returned frame %u, writes=%u\n",
@@ -568,7 +568,7 @@ int main(void)
         audio_app_run(&platform);
         freeze_snaps();
         CK(captured[0] && captured[1] && captured[2]);
-        HAS(0, "A U D I O   W O R K B E N C H"); HAS(0, "CMDS: play | synth | quit");
+        HAS(0, "A U D I O   W O R K B E N C H"); HAS(0, "CMDS: play | synth | daw | quit");
         CK(!has_snap(0, "SYNTH /")); CK(!has_snap(0, "OK: vol")); CK(!has_snap(0, "cmd>"));
         CK(snap_cv[0] == 1u && snap_cr[0] == 27u && snap_cc[0] == 9u);
         ROW(1, 1, "SYNTH / FX"); ROW(1, 2, "quit or Ctrl+C: leave audio for terminal; unsaved edits lost");
@@ -612,7 +612,7 @@ int main(void)
         CK(hw_pending == 128u);
         CK(next_event == residual_idx);
         next_event = event_count;
-        HAS(0, "A U D I O   W O R K B E N C H"); HAS(0, "CMDS: play | synth | quit");
+        HAS(0, "A U D I O   W O R K B E N C H"); HAS(0, "CMDS: play | synth | daw | quit");
         CK(!has_snap(0, "AUDIO / PLAYER"));
         CK(snap_cv[0] == 1u && snap_cr[0] == 27u && snap_cc[0] == 9u);
         CK(samples[home_first] == 128u);
