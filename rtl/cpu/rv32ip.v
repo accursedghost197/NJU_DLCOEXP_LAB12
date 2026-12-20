@@ -18,7 +18,8 @@ module rv32ip #(
     output        dmemwrclk,
     output [2:0]  dmemop,
     output        dmemwe,
-    output [31:0] dbgdata);
+    output [31:0] dbgdata,
+    output [6:0] perf_events);
 
     reg [31:0] pc;
     assign imemaddr = pc;
@@ -103,6 +104,25 @@ module rv32ip #(
         endcase
     end
     wire redirect = ex_jump || branch_taken;
+    // A decoded instruction has exactly one accepted EX cycle. Carry its
+    // validity to WB, including stores, jumps, writes to x0 and branches.
+    wire accepted = !load_stall && (ex_reg_write || ex_store || |ex_branch);
+    reg mem_valid, wb_valid;
+    always @(negedge clock or posedge reset) begin
+        if (reset) begin
+            mem_valid <= 0;
+            wb_valid <= 0;
+        end else begin
+            mem_valid <= accepted;
+            wb_valid <= mem_valid;
+        end
+    end
+    assign perf_events = {
+        accepted && ex_load,
+        accepted && (mem_match_a || mem_match_b || wb_match_a || wb_match_b),
+        accepted && redirect, accepted && branch_taken,
+        accepted && |ex_branch, load_stall, wb_valid
+    };
     // Speculative fetch beyond a taken branch is discarded, not a fault.
     assign fetch_fault = id_fault && !redirect && !load_stall && !reset;
     wire [31:0] target = ex_jalr ? (ex_a + ex_imm) & 32'hfffffffe : ex_pc + ex_imm;

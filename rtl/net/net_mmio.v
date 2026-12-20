@@ -14,7 +14,7 @@ module net_mmio(
     (* ASYNC_REG="TRUE" *) reg [1:0] rx_sync, ack_sync, tx_sync, done_sync,
                                   media_sync, media_ack_sync, link_sync, speed_sync;
     reg [10:0] tx_length, rx_length, media_length;
-    reg [31:0] errors, drops;
+    reg [31:0] errors, drops, rx_bytes, tx_bytes;
     reg [31:0] control;
     reg [7:0] rx_data, media_data, tx_byte;
     (* ram_style="block" *) reg [7:0] rx_ram[0:2047], tx_ram[0:2047], media_ram[0:2047];
@@ -56,12 +56,17 @@ module net_mmio(
         if (eth_reset) begin
             ack_sync<=0; tx_sync<=0; media_ack_sync<=0;
             tx_ack<=0; rx_offer<=0; media_offer<=0;
-            errors<=0; drops<=0; rx_length<=0; media_length<=0;
+            errors<=0; drops<=0; rx_bytes<=0; tx_bytes<=0; rx_length<=0; media_length<=0;
         end else begin
             ack_sync<={ack_sync[0],rx_ack};
             media_ack_sync<={media_ack_sync[0],media_ack};
             tx_sync<={tx_sync[0],tx_offer};
-            if (tx_done) tx_ack<=tx_sync[1];
+            if (tx_done) begin
+                tx_ack<=tx_sync[1];
+                // Dropping link also acknowledges TX, without sending FCS.
+                // Only a completed frame has txen high. Index includes padding.
+                if (txen) tx_bytes<=tx_bytes+tx_index;
+            end
             if (rx_write) case (rx_index)
                 0: begin accept<=rx_free; accept_media<=media_free; end
                 12: ether_type[15:8]<=rx_byte;
@@ -71,6 +76,7 @@ module net_mmio(
             endcase
             if (rx_bad) errors<=errors+1'b1;
             if (rx_good) begin
+                rx_bytes<=rx_bytes+size;
                 if (media && !media_valid) errors<=errors+1'b1;
                 else if (media && accept_media) begin
                     media_offer<=!media_offer; media_length<=size;
@@ -121,6 +127,8 @@ module net_mmio(
             4: control<={21'b0,rx_length};
             20: control<=errors;
             24: control<=drops;
+            60: control<=rx_bytes;
+            64: control<=tx_bytes;
             28: control<={21'b0,media_length};
             default: control<=0;
         endcase

@@ -7,7 +7,7 @@ module lab12_mmio(
     input wire [2:0] memop,
     input wire key_ready,
     input wire [15:0] key_data,
-    input wire [31:0] key_drops, millis, screen_read, net_read,
+    input wire [31:0] key_drops, millis, screen_read, net_read, perf_read,
     output wire net_write,
     output wire ram_write, screen_write, first_write, cursor_write, key_pop,
     output wire [31:0] cpu_read,
@@ -53,7 +53,7 @@ module lab12_mmio(
             32'h0030000c: peripheral_data <= key_drops;
             32'h00400004: peripheral_data <= millis;
             32'h00400000: peripheral_data <= seconds;
-            default: peripheral_data <= 0;
+            default: peripheral_data <= address[31:6]==26'h0010004 && address[1:0]==0 ? perf_read : 0;
         endcase
     end
     assign cpu_read = selected_ram ? ram_read : selected_screen ? screen_read :

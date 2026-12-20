@@ -22,9 +22,11 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
     defparam dut.loader.WATCHDOG=8000;
     // Independent passive receiver never acknowledges its first ARP. It
     // must retain that slot across later traffic and still admit media.
+    reg [15:0] test_address=0;
+    reg test_write=0;
     net_mmio stalled(.vsync(vs),.clk(dut.clk),.reset(dut.reset),.eth_clk(dut.eth_clk),
         .eth_reset(dut.eth_reset),.link(dut.link),.full100(dut.full100),
-        .crs(crs),.rxerr(1'b0),.rxd(rxd),.write(1'b0),.wdata(32'b0),.address(16'b0));
+        .crs(crs),.rxerr(1'b0),.rxd(rxd),.write(test_write),.wdata(32'd42),.address(test_address));
 
     integer prompt_line = 0;
     function [15:0] screen_cell;
@@ -167,11 +169,12 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         end
     endtask
     task capture_frame;
+        input [8*64-1:0] filename;
         integer fp, pixels;
         reg [8:0] title_row;
         reg [11:0] expected;
         begin
-            fp = $fopen("terminal_rgb.hex", "w");
+            fp = $fopen(filename, "w");
             if (!fp) $fatal(1,"cannot create VGA capture");
             pixels = 0;
             title_row = 9'h018; // glyph 't', fifth row, least-significant bit at left
@@ -192,6 +195,62 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
                 end
             end
             $fclose(fp);
+        end
+    endtask
+
+    task performance_tests;
+        integer row, col, baseline;
+        reg [15:0] ch;
+        begin
+            // An unconnected PHY releases the TX slot without sending bytes.
+            @(negedge dut.clk); test_address=12; test_write=1;
+            @(negedge dut.clk); test_address=16;
+            @(negedge dut.clk); test_write=0;
+            repeat (16) @(posedge dut.clk);
+            if (stalled.busy!==0 || stalled.tx_bytes!==0) $fatal(1,"aborted TX counted");
+            type_text("bench"); enter(9);
+            for (row=prompt_line-8;row<prompt_line-1;row=row+1) begin
+                for (col=1;col<66;col=col+1) begin
+                    ch=screen_cell(row,col);
+                    $write("%c",ch[7:0]);
+                end
+                $display("");
+                expect_text(row,61,2,"PASS");
+            end
+            expect_text(prompt_line-1,1,1,"Scheduling saved ");
+            expect_text(prompt_line-1,18,2,"32");
+            type_text("bench pipe"); enter(4);
+            expect_text(prompt_line-1,18,2,"32");
+            type_text("top"); keys.kbd_sendcode('h5a);
+            wait(dut.screen.cursor===16'hc000);
+            expect_text(0,2,1,"CPU    RV32I");
+            expect_text(7,2,0,"Retire/cycle");
+            expect_text(127,43,4,"Performance    LIVE");
+            if (!(dut.counters.first[0]>0 && dut.counters.first[1]>0 &&
+                dut.counters.first[3]>=dut.counters.first[4] &&
+                dut.counters.first[5]>=dut.counters.first[4] &&
+                dut.counters.first[6]>0 && dut.counters.first[7]>0))
+                $fatal(1,"invalid CPU events");
+            baseline=dut.counters.first[0];
+            wait (dut.counters.first[0]!=baseline);
+            if (dut.counters.first[0]-baseline<2495000) $fatal(1,"refresh too early");
+            repeat (200000) @(posedge dut.clk);
+            expect_text(2,28,2,"500");
+            capture_frame("top_rgb.hex");
+            type_text("t"); repeat (8000) @(posedge dut.clk);
+            expect_text(25,2,3,"Network test needs");
+            type_text(" "); repeat (8000) @(posedge dut.clk);
+            expect_text(127,43,4,"Performance    PAUSED");
+            baseline=dut.counters.first[0];
+            type_text(" "); repeat (8000) @(posedge dut.clk);
+            expect_text(127,43,4,"Performance    LIVE");
+            type_text("r"); repeat (8000) @(posedge dut.clk);
+            expect_text(127,43,4,"Performance    LIVE");
+            if (!(dut.counters.first[0]>baseline)) $fatal(1,"sample reset");
+            keys.kbd_sendcode('h76);
+            prompt_line=prompt_line+1; await_prompt;
+            expect_text(prompt_line-2,1,1,"Scheduling saved ");
+            $display("PASS M8 kernels, scheduling, 500 ms refresh, offline TX, pause, reset and restore");
         end
     endtask
 
@@ -343,11 +402,11 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         expect_text(0,3,0,"hello"); expect_text(1,1,2,"Hello World!");
         test_time;
         command("fib 10","55",2);
-        type_text("help"); enter(15);
-        expect_text((prompt_line-15)%127,1,1,"TERMINAL    Tab complete");
-        expect_text((prompt_line-14)%127,1,0,"  hello      Greet");
-        expect_text((prompt_line-13)%127,1,0,"  fib N      Fibonacci");
-        capture_frame;
+        type_text("help"); enter(16);
+        expect_text((prompt_line-16)%127,1,1,"TERMINAL    Tab complete");
+        expect_text((prompt_line-15)%127,1,0,"  hello      Greet");
+        expect_text((prompt_line-14)%127,1,0,"  fib N      Fibonacci");
+        capture_frame("terminal_rgb.hex");
         command("help extra","Usage: help",3);
         command("help calc","calc EXPR",2);
         command("calc 9-6-3","0",2);
@@ -364,6 +423,7 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         if (dut.screen.theme!==1) $fatal(1,"theme register");
         command("theme dark","Theme dark",2);
         $display("PASS M7 calculator, help, Tab, palette");
+        performance_tests;
         $display("PASS keyboard editing, hello, time, fib 10, VGA frame and glyph");
         test_time;
         command("fib 0","0",2); command("fib 1","1",2);
@@ -473,6 +533,7 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         keys.kbd_sendcode('h14); type_text("c");
         keys.kbd_sendcode('hf0); keys.kbd_sendcode('h14);
         await_prompt;
+        if (!(dut.network.rx_bytes>0 && dut.network.tx_bytes>0)) $fatal(1,"MAC byte counters");
         expect_text(prompt_line-3,1,2,"Echo: test");
         expect_text(prompt_line-2,1,2,"OK 1  first 1  retries 0");
         peer.media(1);
@@ -621,6 +682,27 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         repeat (6000) @(posedge dut.clk);
         command("fib 10","55",2);
         $display("PASS PHY, bad FCS, ARP, L12N HELLO and ECHO over RMII, link loss");
+        peer.online=1;
+        peer.arp_reply; peer.answer(1); peer.answer(3);
+        repeat (6000) @(posedge dut.clk);
+        type_text("top"); keys.kbd_sendcode('h5a);
+        wait(dut.screen.cursor===16'hc000);
+        expect_text(17,19,2,"100M FULL");
+        fork
+            type_text("t");
+            peer.answer(2);
+        join
+        peer.capture;
+        if (peer.frame[47]!==2) $fatal(1,"dashboard failed to repeat echo");
+        peer.online=0;
+        wait(!dut.link);
+        repeat (8000) @(posedge dut.clk);
+        keys.kbd_sendcode('h76);
+        prompt_line=prompt_line+4;
+        await_prompt;
+        expect_text((prompt_line-3)%127,1,2,"Link down");
+        expect_text((prompt_line-2)%127,1,2,"OK 1 ");
+        $display("PASS M8 dashboard network workload and disconnect report");
         keys.kbd_sendcode('h12); keys.kbd_sendcode('h14);
         keys.kbd_sendcode('he0); keys.kbd_sendcode('hf0);
         keys.ps2_data=0; #1000 keys.ps2_clk=0;
@@ -639,6 +721,6 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         $display("PASS lab12_top_test: timer, boundary arguments, unknown command, wrap, scroll and warm reset");
         $finish;
     end
-    initial #480000000 $fatal(1,"timeout pc=%h cursor=%h line=%0d first=%0d",
+    initial #650000000 $fatal(1,"timeout pc=%h cursor=%h line=%0d first=%0d",
                              dut.pc, dut.screen.cursor, prompt_line, dut.screen.first_row);
 endmodule

@@ -4,6 +4,7 @@
 #include "fs.h"
 #include "net.h"
 #include "ask.h"
+#include "perf.h"
 
 static const struct command { const char *name,*usage; } commands[]={
     {"help","help [COMMAND]       List commands or show usage"},
@@ -16,6 +17,8 @@ static const struct command { const char *name,*usage; } commands[]={
     {"clear","clear                Clear display and scrollback (Ctrl+L)"},
     {"sysinfo","sysinfo              Hardware, memory, link and uptime"},
     {"theme","theme dark|amber|green"},
+    {"top","top                  Space pause, R reset, T test, Esc exit"},
+    {"bench","bench [fib|sort|matrix|crc|copy|pipe]    Run CPU tests"},
     {"net","net status|stats|connect|probe|echo [TEXT]|test [1..1000]|cancel"},
     {"ping","ping host            UDP echo and round-trip time"},
     {"pwd","pwd                  Print working directory"},
@@ -65,6 +68,7 @@ static void help(const char *arg) {
         "  fib N      Fibonacci          calc EXPR       Integer math",
         "  history    Recall with Up     clear           Clear screen",
         "  theme      dark amber green   sysinfo         Board status",
+        "PERF        top    bench [fib|sort|matrix|crc|copy|pipe]",
         "NETWORK     net status | stats | connect | probe | cancel",
         "  net echo TEXT    net test [N]    ping host",
         "FILES       pwd    ls    cd    mkdir    cat    edit",
@@ -112,6 +116,11 @@ int shell_command(const char *cmd,const char *arg) {
         else if (eq(arg,"green")) VGA_THEME=2;
         else { line("Usage: theme dark|amber|green",ERROR_TEXT); return 1; }
         term_print("Theme ",RESULT); line(arg,RESULT);
+    } else if (eq(cmd,"bench") || eq(cmd,"top")) {
+        if (ask_busy() || fs_busy() || net_busy()) line("Busy",ERROR_TEXT);
+        else if (eq(cmd,"bench")) bench(arg);
+        else if (*arg) line("Usage: top",ERROR_TEXT);
+        else perf_open();
     } else if (eq(cmd,"ping")) {
         if (!eq(arg,"host")) line("Usage: ping host",ERROR_TEXT);
         else if (ask_busy() || fs_busy()) line("Busy",ERROR_TEXT);
@@ -147,6 +156,7 @@ static void complete(unsigned start,const char *const *list,unsigned size) {
 void shell_tab(void) {
     static const char *const net[]={"status","stats","connect","probe","echo","test","cancel"};
     static const char *const themes[]={"dark","green","amber"};
+    static const char *const kernels[]={"fib","sort","matrix","crc","copy","pipe"};
     static const char *const apps[]={"demo","ok","loop"};
     if (edit.pos!=edit.len || edit.anchor!=edit.pos) { term_notice("Tab at end of line"); return; }
     unsigned start=0;
@@ -160,6 +170,7 @@ void shell_tab(void) {
     while (edit.text[end]==' ') ++end;
     if (eq(cmd,"help")) complete(end,0,COUNT(commands));
     else if (eq(cmd,"net")) complete(end,net,COUNT(net));
+    else if (eq(cmd,"bench")) complete(end,kernels,COUNT(kernels));
     else if (eq(cmd,"theme")) complete(end,themes,COUNT(themes));
     else if (eq(cmd,"build") || eq(cmd,"load") || eq(cmd,"run") || eq(cmd,"netboot"))
         complete(end,apps,COUNT(apps));

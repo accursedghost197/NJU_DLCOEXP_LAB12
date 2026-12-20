@@ -80,7 +80,8 @@ int main(void) {
     assert(net_ready() && !session && !pending && !strcmp(message,"Timeout"));
     net_print();
     session=91; known=1;
-    net_command("test 5"); net_poll(); reply(91);
+    assert(!net_begin_test(0) && !net_begin_test(1001));
+    assert(net_begin_test(5) && !net_begin_test(1)); net_poll(); reply(91);
     assert(net_cancel()); net_poll();
     assert(TX[47]==CANCEL && read32(TX+66)==id-1);
     deliver();
@@ -105,5 +106,6 @@ int main(void) {
     session=91; known=1;
     net_command("echo x"); net_poll(); STATUS=0; net_poll();
     assert(!session && !pending && !strcmp(message,"Link down"));
+    assert(!net_begin_test(1000));
     puts("PASS firmware ARP, HELLO, 1000 echoes, checksums, retry, cancel, link loss");
 }

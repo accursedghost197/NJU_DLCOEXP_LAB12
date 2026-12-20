@@ -5,6 +5,7 @@ int net_cancel(void);
 void net_poll(void);
 int net_ready(void);
 int net_busy(void);
+int net_begin_test(unsigned count);
 void net_print(void);
 // Single in-flight control RPC. Buffer holds request, then the matching reply.
 extern unsigned char net_data[1201];

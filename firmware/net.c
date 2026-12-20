@@ -268,6 +268,21 @@ int net_cancel(void) {
     else { candidate=0; finish("Cancelled"); }
     return 1;
 }
+static void echo_payload(const char *s) {
+    bytes=0;
+    while (*s && bytes<sizeof(payload)-1) payload[bytes++]=*s++;
+    payload[bytes]=0;
+    done=first_ok=retried=total=maximum=0;
+    minimum=~0u;
+}
+int net_begin_test(unsigned count) {
+    if (net_busy() || (STATUS&3)!=3 || !count || count>1000) return 0;
+    task=TEST;
+    target=requested=count;
+    echo_payload("L12N");
+    request(session ? ECHO:HELLO);
+    return 1;
+}
 void net_command(const char *arg) {
     unsigned status=STATUS;
     if (is(arg,"status") || is(arg,"stats")) {
@@ -296,27 +311,20 @@ void net_command(const char *arg) {
     while (*a==' ') ++a;
     if (is(arg,"connect")) { session=known=0; task=HELLO; }
     else if (is(arg,"probe")) task=STATUS_REQ;
-    else if (is(arg,"echo") || is(arg,"test")) {
-        task=is(arg,"test") ? TEST:ECHO;
+    else if (is(arg,"test")) {
+        unsigned count=*a ? 0:1000;
+        while (*a>='0' && *a<='9' && count<=1000)
+            count=(count<<3)+(count<<1)+(*a++-'0');
+        if (*a || !count || count>1000) term_print("Usage: net test [1..1000]",ERROR_TEXT);
+        else if (net_begin_test(count)) term_print("Pending (Ctrl+C cancels)",RESULT);
+        else term_print("Link changed or busy",ERROR_TEXT);
+        return;
+    } else if (is(arg,"echo")) {
+        task=ECHO;
         requested=1;
-        if (task==TEST) {
-            target=*a ? 0:1000;
-            while (*a>='0' && *a<='9' && target<=1000)
-                target=(target<<3)+(target<<1)+(*a++-'0');
-            if (*a || !target || target>1000) {
-                task=0; term_print("Usage: net test [1..1000]",ERROR_TEXT); return;
-            }
-            requested=target;
-            a="L12N";
-        }
-        bytes=0;
-        if (!*a) a="hello";
-        while (*a && bytes<sizeof(payload)-1) payload[bytes++]=*a++;
-        payload[bytes]=0;
-        done=first_ok=retried=total=maximum=0;
-        minimum=~0u;
+        echo_payload(*a ? a:"hello");
     } else { term_print("net status|probe|connect|echo TEXT|test [N]|cancel",ERROR_TEXT); return; }
-    request(session ? (task==TEST ? ECHO:task) : HELLO);
+    request(session ? task : HELLO);
     term_print("Pending (Ctrl+C cancels)",RESULT);
 }
 int net_busy(void) { return task || message || candidate || pending==CANCEL; }

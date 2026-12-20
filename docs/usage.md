@@ -18,6 +18,9 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 | `sysinfo`、`theme dark\|amber\|green` | 显示系统和链路信息，切换默认、琥珀、绿色主题 |
 | `hello`、`time` | `Hello World!`、复位后的运行秒数 |
 | `fib N` | N 取 0–47。`fib 12` 得 `144`，`fib 48` 给出用法 |
+| `bench` | 运行全部基准，检查七行 PASS。可单测 `fib`、`sort`、`matrix`、`crc`、`copy`、`pipe`，如 `bench sort` |
+| `bench pipe` | load-use 与 scheduled 各执行 106 条指令，停顿 32 → 0，节省 32 个周期 |
+| `top` | [性能面板](m8.md) 每 500 ms 更新。空格冻结或恢复，R 重设采样基准，Esc 退出并恢复屏幕 |
 | `xyz` | `Unknown Command` |
 | `bars` | 白框、八条色带和四色角标。Esc 或 Ctrl+C 返回 |
 
@@ -58,6 +61,7 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 | `ping host`、`time sync` | UDP 回显与往返时间、读取一次笔记本本地时间 |
 | `net echo [TEXT]` | 回显原文，省略时回显 `hello` |
 | `net test [N]` | 1–1000，默认 1000。记录 OK、first、retries 和 RTT，平均毫秒数为 sum / OK |
+| `top` 内按 T | LIVE 下启动 1,000 次回显，查看 RX/TX 字节率。Esc 返回终端读取统计，Ctrl+C 退出并取消测试 |
 | `net stats` | 在状态信息后显示换帧数、丢帧数、主机跳帧数及有效帧率 |
 | `net cancel` | 取消当前网络任务。空闲时显示 `Idle` |
 
@@ -127,5 +131,6 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 | 实板记录 | 填写结果 |
 | --- | --- |
 | 离线与文件 | □ 输入与回滚　□ 复制 `144`　□ 双端文件一致 |
+| CPU 性能 | □ `bench` 七行 PASS　停顿 ____ → ____　节省 ____ 周期　□ `top` 退出恢复 |
 | 网络与媒体 | OK ____ / 1000　重试 ____　平均 ____ ms　60 秒 ____ 帧 |
 | Agent 与 C++ | □ N 放弃、Y 写入　□ 取消后 No answer　□ 源码自动重编译　□ 拔线运行　□ 看门狗恢复　□ 自动引导 |

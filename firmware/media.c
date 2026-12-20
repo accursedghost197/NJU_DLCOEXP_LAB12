@@ -192,6 +192,7 @@ void media_poll(void) {
     }
 }
 
+unsigned media_elapsed(void) { return elapsed; }
 void media_stats(void) {
     unsigned shown=SHOWN;
     term_newline();
