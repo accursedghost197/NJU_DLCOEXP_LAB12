@@ -41,9 +41,17 @@ void term_notice(const char *s) {
         TEXT_CELLS[(TITLE_ROW<<7)+i] = (TITLE<<8) | (*s ? *s++ : ' ');
 }
 
-void terminal_init(void) {
+void term_clear(void) {
     VGA_CURSOR = 0;
-    for (unsigned i=0; i<ROWS; ++i) clear(i);
+    oldest=last=top=column=prompt=drawn=answer_col=0;
+    browsing=notice=0;
+    for (unsigned i=0;i<RING;++i) wrapped[i]=0;
+    for (unsigned i=0;i<ROWS; ++i) clear(i);
+    term_notice("");
+}
+
+void terminal_init(void) {
+    term_clear();
     for (unsigned i=0; i<35; ++i) TEXT_WORDS[(TITLE_ROW<<6)+i] = 0x04200420;
     const char *s = "terminal";
     for (unsigned i=0; s[i]; ++i) TEXT_CELLS[(TITLE_ROW<<7)+1+i] = (TITLE<<8)|s[i];

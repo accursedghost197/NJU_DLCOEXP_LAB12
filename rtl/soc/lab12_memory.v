@@ -10,8 +10,8 @@ module lab12_memory(
     output reg fetch_error,
     output reg [31:0] ram_read
 );
-    (* rom_style = "block" *) reg [31:0] rom [0:8191];
-    (* ram_style = "block" *) reg [31:0] ram [0:4095];
+    (* rom_style = "block" *) reg [31:0] rom [0:16383];
+    (* ram_style = "block" *) reg [31:0] ram [0:8191];
     initial $readmemh("program.mem", rom);
     initial $readmemh("data.mem", ram);
 
@@ -27,18 +27,18 @@ module lab12_memory(
     always @(posedge clk) begin
         fetch_app<=running;
         fetch_error<=pc[1:0]!=0 || (running ?
-            (pc[31:16]!=16'h0001 || pc[15:0]>=text_bytes) : |pc[31:15]);
-        rom_q<=rom[pc[14:2]];
+            (pc[31:16]!=16'h0001 || pc[15:0]>=text_bytes) : |pc[31:16]);
+        rom_q<=rom[pc[15:2]];
         code_q<=app_code[pc[14:2]];
         if (code_write) app_code[address[14:2]]<=aligned;
         readback_q<=app_code[address[14:2]];
         select_app<=address[31:15]==(32'h110000>>15);
-        ram_q<=ram[address[13:2]];
+        ram_q<=ram[address[14:2]];
         app_q<=app_data[address[14:2]];
         for (i=0;i<4;i=i+1)
             if (app_write && lanes[i]) app_data[address[14:2]][i*8 +: 8]<=aligned[i*8 +: 8];
         for (i = 0; i < 4; i = i + 1)
-            if (ram_write && lanes[i]) ram[address[13:2]][i*8 +: 8] <= aligned[i*8 +: 8];
+            if (ram_write && lanes[i]) ram[address[14:2]][i*8 +: 8] <= aligned[i*8 +: 8];
         offset <= address[1:0];
         read_op <= memop;
     end

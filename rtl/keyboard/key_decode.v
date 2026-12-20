@@ -47,6 +47,7 @@ module key_decode(
             endcase
         end else if (consume && !released) begin
             case (scan)
+                8'h0d: key = 8'h09; // Tab
                 8'h76: key = 8'h89;
                 8'h45: key = shift ? 8'h29 : 8'h30;
                 8'h16: key = shift ? 8'h21 : 8'h31;

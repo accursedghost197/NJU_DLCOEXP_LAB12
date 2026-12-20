@@ -12,7 +12,10 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 
 | 板端操作 | 应看到的结果 |
 | --- | --- |
-| `help`、`keys` | 命令列表、快捷键说明 |
+| `help [COMMAND]`、`keys` | 分组列表、单条用法、快捷键说明。输入 `hell` 后按 Tab 再回车 |
+| `calc (6+1)*3` | 应显示 `21`。支持整数、括号和 `+ - * / %`，除零或溢出会报错 |
+| `history`、`clear` | 最近 8 条历史、清空屏幕和回滚。Ctrl+L 保留草稿 |
+| `sysinfo`、`theme dark\|amber\|green` | 显示系统和链路信息，切换默认、琥珀、绿色主题 |
 | `hello`、`time` | `Hello World!`、复位后的运行秒数 |
 | `fib N` | N 取 0–47。`fib 12` 得 `144`，`fib 48` 给出用法 |
 | `xyz` | `Unknown Command` |
@@ -46,12 +49,13 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 | `node host/codex.mjs --check` | 可选。检查 CLI 与登录，预期 `Exec OK` 和 `Login OK` |
 | `node host/lab12d.mjs` | 启动并保持窗口。检查 `lab12d listening`、UDP 4012 控制和 4013 媒体端口 |
 
-**VGA 终端**　上电自动握手。换服务或重新接线后，先 `net connect`，再 `net probe`。重连会清空未保存回答和待确认修改。RC2 需要配套位流和服务，旧位流无法确认写入。
+**VGA 终端**　上电自动握手。换服务或重新接线后，先 `net connect`，再 `net probe`。重连会清空未保存回答和待确认修改。请使用同一版本的位流和服务。
 
 | 板端命令 | 验收要点 |
 | --- | --- |
 | `net status` | `100 Mbps full duplex`，握手后 session 非零。可查错误、丢包和丢键 |
 | `net connect`、`net probe` | 重新握手返回 `Connected`，服务应答 `Host online` |
+| `ping host`、`time sync` | UDP 回显与往返时间、读取一次笔记本本地时间 |
 | `net echo [TEXT]` | 回显原文，省略时回显 `hello` |
 | `net test [N]` | 1–1000，默认 1000。记录 OK、first、retries 和 RTT，平均毫秒数为 sum / OK |
 | `net stats` | 在状态信息后显示换帧数、丢帧数、主机跳帧数及有效帧率 |
@@ -67,6 +71,11 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 | `cd [PATH]` | 切换目录，省略路径回到 `/`。先执行 `cd /notes` |
 | `mkdir PATH` | `mkdir labtest` 新建目录，再执行 `cd labtest` |
 | `edit FILE` | `edit seed.txt`，输入 `BLUE47`，Ctrl+S，看到 `Saved` 后按 Esc |
+| Ctrl+Z / Ctrl+Y | 在编辑器撤销、重做，最多 4 步。保存前核对内容 |
+| 行尾 Tab | 输入 `cat se` 后按 Tab 补全文件名。多个候选时列出匹配项 |
+| `grep WORD FILE` | `grep BLUE seed.txt` 应显示行号及匹配行 |
+| `cp SRC DEST`、`mv SRC DEST` | `cp seed.txt a.txt` 后用 `mv a.txt b.txt` 改名，不覆盖已有文件 |
+| `rm FILE` | 仅用临时文件测试。执行 `rm b.txt` 后按 N，确认仍在，再重复并按 Y 删除 |
 | `cat FILE` | `cat seed.txt` 应显示 `BLUE47`。同时在笔记本核对 `notes/labtest/seed.txt` |
 
 - **编辑器**支持 2 KiB ASCII 文本。Enter 换行，方向键与翻页键移动，Home / End 到行首尾，Ctrl+Home / End 到文件首尾。Shift 选择及 Ctrl+A/C/X/V 同命令行。Esc 先取消选区，有未保存修改时再按提示连续两次 Esc 放弃。

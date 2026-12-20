@@ -1,4 +1,5 @@
 #include "ask.h"
+#include "shell.h"
 #include "boot.h"
 #include "editor.h"
 #include "fs.h"
@@ -47,38 +48,15 @@ static void execute(char *line) {
     while (*arg && *arg != ' ') ++arg;
     if (*arg) *arg++ = 0;
     arg = skip_spaces(arg);
-    if (equal(cmd, "help")) {
-        if (*arg) {
-            term_print("Usage: help", ERROR_TEXT);
-        } else {
-            static const char *const lines[] = {
-                "Available commands:",
-                "  help     Show this command list",
-                "  hello    Print a greeting",
-                "  time     Show uptime in seconds",
-                "  fib N    Print Fibonacci number N (0..47)",
-                "  net      status|stats|echo TEXT|test [N]|connect|probe|cancel",
-                "  keys     Editing and scrollback shortcuts",
-                "  pwd      ls [path] | cd path | cat file | mkdir path",
-                "  edit     edit file   Ctrl+S save   Esc close",
-                "  view     view image.png    bars: VGA test pattern",
-                "  play     play [10|20|30] file.gif|mp4   Space pause   Esc exit",
-                "  ask      Codex   Y apply edits / N discard   ask /new reset",
-                "  askfile  Review FILE before sending   asksave NAME.txt",
-                "  build    build NAME | load NAME | run NAME | netboot NAME",
-                "           Targets: demo, ok, loop    Esc cancels transfers"
-            };
-            for (unsigned i = 0; i < sizeof lines / sizeof lines[0]; ++i) {
-                if (i) term_newline();
-                term_print(lines[i], RESULT);
-            }
-        }
-    } else if (equal(cmd, "keys")) {
+    if (shell_command(cmd,arg)) return;
+    if (equal(cmd, "keys")) {
         term_print("Arrows Home End Delete  Shift: select  Ctrl+Left/Right: word", RESULT);
         term_newline();
         term_print("Ctrl+A/C/X/V: select/copy/cut/paste  Ctrl+C: cancel", RESULT);
         term_newline();
         term_print("PgUp/PgDn: scroll  Ctrl+Shift+Up: browse  Esc: return", RESULT);
+        term_newline();
+        term_print("Tab: complete  Ctrl+L: clear  In edit: Ctrl+S save, Ctrl+Z/Y undo", RESULT);
     } else if (equal(cmd, "net")) {
         if (ask_busy() && equal(arg,"cancel")) ask_cancel();
         else if (ask_busy() && !equal(arg,"status") && !equal(arg,"stats")) term_print("Busy",ERROR_TEXT);
@@ -104,6 +82,8 @@ static void execute(char *line) {
 
 static void handle(unsigned event) {
     if (boot_key(event) || media_key(event) || fs_key(event) || term_navigate(event) || ask_key(event)) return;
+    if ((event&255)=='\t') { shell_tab(); return; }
+    if ((event&CTRL) && ((event&255)|32)=='l') { term_clear(); term_prompt(); return; }
     unsigned old = edit.len;
     int append = old==edit.pos && old==edit.anchor && !(event&CTRL) &&
                  (event&255)>=' ' && (event&255)<='~';

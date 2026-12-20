@@ -29,6 +29,10 @@ void editor_commit(void) {
     edit.text[0] = 0;
 }
 
+const char *editor_history(unsigned age) {
+    return age<count ? history[(next-1-age)&7] : 0;
+}
+
 static void recall(int older) {
     if (older) {
         if (depth == count) return;

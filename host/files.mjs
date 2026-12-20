@@ -1,4 +1,4 @@
-// One local, direct peer. No shell command or delete RPC is exposed.
+// One trusted direct peer. File operations never invoke a shell.
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
@@ -7,7 +7,8 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 export const CD=16, LIST=17, READ=18, OPEN=19, MKDIR=20,
-  BEGIN=21, DATA=22, COMMIT=23, FETCH=24
+  BEGIN=21, DATA=22, COMMIT=23, FETCH=24, COMPLETE=25, SEARCH=26,
+  COPY=27, MOVE=28, REMOVE=29, DELETE=30, CLOCK=31
 export const share = fileURLToPath(new URL('../../lab12-share/', import.meta.url))
 const zero = Buffer.alloc(16)
 const version = data => createHash('sha256').update(data).digest().subarray(0,16)
@@ -46,7 +47,7 @@ export function filesystem(directory = share) {
   if (!fs.existsSync(root)) fs.mkdirSync(root, {mode:0o700})
   const canon = fs.realpathSync.native(root)
   const aliases = new Map(), names = new Map()
-  let reader, upload, legacyCwd='/'
+  let reader, upload, removal, legacyCwd='/'
 
   function nameFor(name) {
     if (/^[ -~]+$/.test(name) && !/^#\d+$/.test(name) && name.length <= 60 && !name.startsWith(' ')) return name
@@ -107,10 +108,10 @@ export function filesystem(directory = share) {
   }
   function cancel() {
     if (reader?.fd !== undefined) fs.closeSync(reader.fd)
-    reader = upload = undefined
+    reader = upload = removal = undefined
   }
   function expire() {
-    if (Date.now() > (reader || upload)?.until) cancel()
+    if (Date.now() > (reader || upload || removal)?.until) cancel()
   }
   function inspect(entry,limit=2048) {
     if (!entry.stat) return {data:Buffer.alloc(0), ver:zero}
@@ -298,8 +299,41 @@ export function filesystem(directory = share) {
     return Buffer.concat([head,body])
   }
 
+  function entries(entry,dirs=false) {
+    requireThat(entry.stat.isDirectory(),'NOT A DIRECTORY')
+    return fs.readdirSync(entry.file,{withFileTypes:true})
+      .filter(d=>safeName(d.name) && (d.isDirectory() || (!dirs && d.isFile())))
+      .sort((a,b)=>a.name.localeCompare(b.name,'en'))
+      .map(d=>nameFor(d.name)+(d.isDirectory()?'/':''))
+  }
+  function complete(b) {
+    const i=b.lastIndexOf(47)
+    requireThat(i>=1 && b[0]<=1 && printable(b.subarray(1)))
+    const dir=resolve(b.subarray(1,i+1)), prefix=b.subarray(i+1).toString()
+    const names=entries(dir,!!b[0]).filter(n=>n.startsWith(prefix))
+    requireThat(names.length,'No match')
+    let common=names[0]
+    for (const name of names) while (!name.startsWith(common)) common=common.slice(0,-1)
+    const choices=names.length>1 ? names.slice(0,12).join('  ')+(names.length>12?'  ...':''):''
+    return Buffer.from(common.slice(prefix.length)+'\n'+choices)
+  }
+  function regular(raw) {
+    const entry=resolve(raw)
+    requireThat(entry.stat.isFile(),'FILES ONLY')
+    return entry
+  }
   function dispatch(type, b) {
     expire()
+    if (type===DELETE) {
+      const r=removal
+      requireThat(r && r.token.equals(b),'EXPIRED')
+      removal=undefined
+      const {file,stat}=regular(r.raw)
+      requireThat(file===r.file && stat.ino===r.ino && stat.size===r.size &&
+        stat.mtimeMs===r.time && version(fs.readFileSync(file)).equals(r.ver),'CONFLICT')
+      fs.unlinkSync(file)
+      return Buffer.from('Removed')
+    }
     if (type===FETCH) {
       requireThat(reader && b.length===8 && reader.token.equals(b.subarray(0,4)) &&
         reader.offset===b.readUInt32BE(4), 'STALE PAGE')
@@ -321,6 +355,37 @@ export function filesystem(directory = share) {
     }
 
     cancel()
+    if (type===CLOCK) return Buffer.from(new Date().toTimeString().slice(0,8))
+    if (type===COMPLETE) return complete(b)
+    if (type===REMOVE) {
+      const {file,stat,normalized}=regular(b)
+      requireThat(stat.size<=16*1024*1024,'DELETE LIMIT 16 MIB')
+      removal={file,raw:Buffer.from(b),token:token(),ino:stat.ino,size:stat.size,time:stat.mtimeMs,
+        ver:version(fs.readFileSync(file)),until:Date.now()+60000}
+      return Buffer.concat([removal.token,Buffer.from(normalized)])
+    }
+    if (type===COPY || type===MOVE || type===SEARCH) {
+      const sep=b.indexOf(0)
+      requireThat(sep>0 && sep<b.length-1)
+      const left=b.subarray(0,sep), right=b.subarray(sep+1)
+      if (type===SEARCH) {
+        requireThat(printable(left))
+        const data=inspect(regular(right),65536).data.toString('ascii')
+        const matches=data.split('\n').flatMap((s,i)=>s.includes(left.toString())?[String(i+1)+' '+s]:[])
+        reader={data:Buffer.from(matches.join('\n') || '(no matches)'),ver:zero,token:token(),offset:0}
+        return page()
+      }
+      const src=regular(left), dest=resolve(right,true)
+      requireThat(!dest.stat,'EXISTS')
+      if (type===COPY) fs.copyFileSync(src.file,dest.file,fs.constants.COPYFILE_EXCL)
+      else {
+        // A same-volume link claims the name without replacing a concurrent file.
+        fs.linkSync(src.file,dest.file)
+        try { fs.unlinkSync(src.file) }
+        catch(e) { fs.unlinkSync(dest.file); throw e }
+      }
+      return Buffer.from(dest.normalized)
+    }
     if (type===BEGIN) {
       requireThat(b.length>22 && b.readUInt16BE(16)<=2048)
       const name=b.subarray(22), ver=b.subarray(0,16)
@@ -342,11 +407,7 @@ export function filesystem(directory = share) {
     }
     let source
     if (type===LIST) {
-      const entries=fs.readdirSync(entry.file,{withFileTypes:true})
-        .filter(d=>safeName(d.name) && (d.isDirectory() || d.isFile()))
-        .sort((a,b)=>a.name.localeCompare(b.name,'en'))
-        .map(d=>nameFor(d.name)+(d.isDirectory()?'/':''))
-      source={data:Buffer.from(entries.join('\n') || '(empty)')}
+      source={data:Buffer.from(entries(entry).join('\n') || '(empty)')}
     } else if (type===READ) {
       requireThat(entry.stat.isFile(),'IS A DIRECTORY')
       requireThat(entry.stat.size<=0xffffffff,'TOO LARGE')

@@ -5,7 +5,8 @@
 
 // One file transaction at a time. A request may be retried with the same
 // L12N id by net.c. Only a validated response advances the state machine.
-enum { CD=16, LIST, READ, OPEN, MKDIR, BEGIN, DATA, COMMIT, FETCH };
+enum { CD=16, LIST, READ, OPEN, MKDIR, BEGIN, DATA, COMMIT, FETCH,
+       COMPLETE, SEARCH, COPY_FILE, MOVE_FILE, REMOVE, DELETE_FILE, CLOCK_SYNC };
 enum { WIDTH=68, HEIGHT=28, MAX_FILE=2048, PATH_SIZE=256 };
 typedef unsigned char byte;
 static char cwd[PATH_SIZE], path[PATH_SIZE], doc[MAX_FILE+1];
@@ -13,6 +14,13 @@ static byte more[8], version[16], ticket[4];
 static unsigned length, pos, anchor, first_row, offset;
 static unsigned waiting, original;
 static int paused, editing, dirty, confirm;
+static int removing;
+static struct snapshot {
+    char text[MAX_FILE+1];
+    unsigned len, pos, anchor;
+    int dirty;
+} undo[4];
+static unsigned past, future;
 
 static void copy(void *dst,const void *src,unsigned n) {
     byte *d=dst;
@@ -53,7 +61,7 @@ static unsigned add_path(unsigned start) {
     for (unsigned i=0;path[i];++i) net_data[start++]=path[i];
     return start;
 }
-int fs_busy(void) { return waiting || editing || paused; }
+int fs_busy(void) { return waiting || editing || paused || removing; }
 const char *fs_cwd(void) { return cwd[0] ? cwd : "/"; }
 unsigned fs_request_path(const char *arg,unsigned start) {
     return *arg && make_path(arg) ? add_path(start):0;
@@ -85,6 +93,30 @@ static void send(unsigned kind,unsigned size) {
     else failed("Offline or busy");
 }
 
+void fs_complete(const char *arg,int dirs) {
+    if (!make_path(arg)) { term_notice("Path too long"); return; }
+    unsigned n=add_path(1);
+    if (!*arg && net_data[n-1]!='/') net_data[n++]='/';
+    net_data[0]=dirs;
+    term_notice("Completing...");
+    send(COMPLETE,n);
+}
+
+static unsigned pair_request(unsigned kind,const char *arg) {
+    char left[LINE_SIZE];
+    unsigned i=0;
+    while (*arg && *arg!=' ' && i<LINE_SIZE-1) left[i++]=*arg++;
+    left[i]=0;
+    while (*arg==' ') ++arg;
+    if (!i || !*arg) return 0;
+    unsigned n;
+    if (kind==SEARCH) { copy(net_data,left,i); n=i; }
+    else n=fs_request_path(left,0);
+    if (!n) return 0;
+    net_data[n++]=0;
+    return fs_request_path(arg,n);
+}
+
 int fs_command(const char *cmd,const char *arg) {
     unsigned kind=0;
     if (same(cmd,"pwd")) {
@@ -97,8 +129,22 @@ int fs_command(const char *cmd,const char *arg) {
     else if (same(cmd,"cat")) kind=READ;
     else if (same(cmd,"mkdir")) kind=MKDIR;
     else if (same(cmd,"edit")) kind=OPEN;
+    else if (same(cmd,"time") && same(arg,"sync")) kind=CLOCK_SYNC;
+    else if (same(cmd,"cp")) kind=COPY_FILE;
+    else if (same(cmd,"mv")) kind=MOVE_FILE;
+    else if (same(cmd,"grep")) kind=SEARCH;
+    else if (same(cmd,"rm")) kind=REMOVE;
     else return 0;
-    if (waiting || editing || paused) term_print("Busy",ERROR_TEXT);
+    if (fs_busy()) term_print("Busy",ERROR_TEXT);
+    else if (kind==CLOCK_SYNC) {
+        if (net_file_request(kind,0)) { waiting=kind; return 1; }
+        term_print("Offline or busy",ERROR_TEXT);
+    }
+    else if (kind==COPY_FILE || kind==MOVE_FILE || kind==SEARCH) {
+        unsigned n=pair_request(kind,arg);
+        if (n && net_file_request(kind,n)) { original=waiting=kind; return 1; }
+        term_print(n ? "Offline or busy":"Expected two arguments",ERROR_TEXT);
+    }
     else if (!*arg && kind!=LIST && kind!=CD) term_print("Path required",ERROR_TEXT);
     else if (!make_path(!*arg && kind==CD ? "/":arg)) term_print("Path too long",ERROR_TEXT);
     else {
@@ -166,7 +212,34 @@ static void render(void) {
         TEXT_CELLS[(28<<7)+1+i]=(PROMPT<<8)|ch;
     }
 }
+static void remember(struct snapshot *s) {
+    s->len=length; s->pos=pos; s->anchor=anchor; s->dirty=dirty;
+    copy(s->text,doc,length+1);
+}
+static void restore_edit(int redo) {
+    if (!(redo ? future:past)) { term_notice(redo?"Nothing to redo":"Nothing to undo"); return; }
+    unsigned slot=redo ? past++ : --past;
+    future=redo ? future-1:future+1;
+    struct snapshot *s=&undo[slot];
+    unsigned n=s->len, p=s->pos, a=s->anchor;
+    int d=s->dirty;
+    for (unsigned i=0;i<=length || i<=n;++i) {
+        char c=doc[i]; doc[i]=s->text[i]; s->text[i]=c;
+    }
+    s->len=length; s->pos=pos; s->anchor=anchor; s->dirty=dirty;
+    length=n; pos=p; anchor=a; dirty=d; first_row=0;
+    render();
+}
 static void change(unsigned lo,unsigned hi,const char *s) {
+    unsigned n=0;
+    while (s[n]) ++n;
+    if (length-hi+lo+n>MAX_FILE) { term_notice("Limit: 2048 bytes"); return; }
+    if (past==4) {
+        copy(undo,undo+1,3*sizeof *undo);
+        --past;
+    }
+    remember(&undo[past++]);
+    future=0;
     if (edit_range(doc,&length,lo,hi,s,MAX_FILE,&pos)==TOO_LONG) {
         term_notice("Limit: 2048 bytes");
         return;
@@ -211,6 +284,7 @@ static void file_key(unsigned event) {
     if ((event&CTRL) && k<128) {
         switch (k|32) {
         case 's': save(); return;
+            case 'z': case 'y': restore_edit((k|32)=='y'); return;
         case 'a': anchor=0; pos=length; render(); return;
         case 'c': case 'x':
             if (lo==hi) return;
@@ -267,11 +341,24 @@ static void fetch(void) {
     send(FETCH,8);
 }
 int fs_key(unsigned event) {
-    if (!editing && !paused && !waiting) return 0;
+    if (!fs_busy()) return 0;
     unsigned k=event&255;
+    if (removing) {
+        if (!(event&CTRL) && (k|32)=='y') {
+            removing=0;
+            copy(net_data,ticket,4);
+            term_notice("Removing...");
+            send(DELETE_FILE,4);
+        } else if ((k|32)=='n' || k==ESC || ((event&CTRL) && (k|32)=='c')) {
+            removing=0; net_file_abort(); term_notice("Cancelled");
+        }
+        return 1;
+    }
     if (waiting || paused) {
         if (k==ESC || ((event&CTRL) && (k|32)=='c')) {
-            if (waiting==COMMIT) { term_notice("Waiting for commit"); return 1; }
+            if (waiting==COMMIT || waiting==DELETE_FILE || waiting==COPY_FILE || waiting==MOVE_FILE) {
+                term_notice("Waiting for commit"); return 1;
+            }
             net_file_abort();
             waiting=paused=0;
             term_notice("Cancelled");
@@ -279,7 +366,7 @@ int fs_key(unsigned event) {
             paused=0;
             term_notice("Loading...");
             fetch();
-        } else if (!editing && !paused) return 0;
+        } else if (!editing && !paused && waiting!=COMPLETE && waiting!=REMOVE) return 0;
     } else file_key(event);
     return 1;
 }
@@ -296,6 +383,28 @@ void fs_poll(void) {
             failed("Check file before retry");
         else failed((const char *)net_data);
         return;
+    }
+    if (kind==COMPLETE) {
+        unsigned n=0;
+        while (n<net_length && net_data[n]>=32 && net_data[n]<=126) ++n;
+        if (n==net_length || net_data[n]!='\n') { failed("Bad completion"); return; }
+        if (n+edit.len>=LINE_SIZE) { term_notice("Input limit: 127 bytes"); return; }
+        for (unsigned i=0;i<n;++i) editor_key(net_data[i]);
+        if (n+1<net_length) output((char *)net_data+n+1,0);
+        else term_render(0);
+        return;
+    }
+    if (kind==REMOVE) {
+        if (net_length<=4 || net_data[4]!='/') { failed("Bad delete ticket"); return; }
+        copy(ticket,net_data,4);
+        term_finish(0); term_print("Remove ",ERROR_TEXT);
+        term_print((char *)net_data+4,RESULT); term_put('?',ERROR_TEXT);
+        term_newline(); term_prompt(); removing=1;
+        term_notice("Y: delete  N: cancel");
+        return;
+    }
+    if (kind==COPY_FILE || kind==MOVE_FILE || kind==DELETE_FILE || kind==CLOCK_SYNC) {
+        output((const char *)net_data,0); return;
     }
     if (kind==CD || kind==MKDIR) {
         if (!net_length || net_length>=PATH_SIZE || net_data[0]!='/') { failed("Bad path"); return; }
@@ -316,6 +425,7 @@ void fs_poll(void) {
         if (net_length!=16) { failed("Bad version"); return; }
         copy(version,net_data,16);
         dirty=0;
+        for (unsigned i=0;i<past+future;++i) undo[i].dirty=1;
         render();
         term_notice("Saved");
         return;
@@ -334,6 +444,7 @@ void fs_poll(void) {
         if (again) { fetch(); return; }
         doc[length]=0;
         pos=anchor=first_row=dirty=confirm=0;
+        past=future=0;
         editing=1;
         term_overlay(1);
         render();

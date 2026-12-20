@@ -23,7 +23,7 @@ module lab12_mmio(
             default: begin lanes = 0; aligned = 0; end
         endcase
     end
-    wire ram_select = address[31:14] == (32'h00100000 >> 14);
+    wire ram_select = address[31:15] == (32'h00100000 >> 15);
     wire writing = store && !reset && !running;
     wire app_select=(running || loading) && address[31:15]==(32'h110000>>15);
     wire code_select=loading && address[31:15]==(32'h610000>>15) && !address[1:0];

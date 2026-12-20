@@ -74,6 +74,9 @@ int main(void) {
     memset(page,0,24);
     response(page,24,1);
     key('h'); key('i'); key('\r'); key('x');
+    key(CTRL|'z'); assert(!strcmp(doc,"hi\n"));
+    key(CTRL|'z'); assert(!strcmp(doc,"hi"));
+    key(CTRL|'y'); key(CTRL|'y'); assert(!strcmp(doc,"hi\nx"));
     key(SHIFT|HOME); key(CTRL|'x');
     assert(!strcmp(clipboard,"x") && !strcmp(doc,"hi\n"));
     key(CTRL|'v'); key(UP); key(END); key('!');
@@ -110,7 +113,20 @@ int main(void) {
     response("1234567812345678",16,1);
     assert(!dirty && editing);
     check_title("Saved");
+    key(CTRL|'z'); assert(dirty && length==2047);
+    key(CTRL|'y'); assert(!dirty && length==2048);
     key(ESC);
     assert(!editing);
-    puts("PASS filesystem client: cwd, pages, 2048-byte editor, cancel, save handshake, conflict, all history restored");
+    fs_complete("f",0);
+    assert(kind==COMPLETE && !memcmp(net_data+1,"/notes/f",8));
+    response("ile\n",4,1);
+    assert(!strcmp(edit.text,"ile"));
+    assert(fs_command("rm","x") && kind==REMOVE);
+    response("abcd/notes/x",12,1);
+    key('n'); assert(!fs_busy());
+    assert(fs_command("rm","x") && kind==REMOVE);
+    response("abcd/notes/x",12,1);
+    key('y'); assert(kind==DELETE_FILE && net_length==4);
+    response("Removed",7,1);
+    puts("PASS filesystem client: editor, undo, save, completion and delete confirmation");
 }

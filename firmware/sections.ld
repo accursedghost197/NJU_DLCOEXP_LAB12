@@ -1,7 +1,7 @@
 ENTRY(_start)
 MEMORY {
-    ROM (rx) : ORIGIN = 0x00000000, LENGTH = 32K
-    RAM (rw) : ORIGIN = 0x00100000, LENGTH = 16K
+    ROM (rx) : ORIGIN = 0x00000000, LENGTH = 64K
+    RAM (rw) : ORIGIN = 0x00100000, LENGTH = 32K
 }
 SECTIONS {
     .text : { KEEP(*(.text.start)) *(.text .text.*) . = ALIGN(4); } > ROM
@@ -14,5 +14,5 @@ SECTIONS {
         __bss_end = .;
     } > RAM
     __stack_top = ORIGIN(RAM) + LENGTH(RAM);
-    ASSERT(__bss_end + 1024 <= __stack_top, "Insufficient stack space")
+    ASSERT(__bss_end + 4096 <= __stack_top, "Insufficient stack space")
 }

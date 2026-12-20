@@ -4,6 +4,7 @@
 
 enum text_style { NORMAL, PROMPT, RESULT, ERROR_TEXT, TITLE };
 void terminal_init(void);
+void term_clear(void);
 void term_put(char ch, enum text_style style);
 void term_print(const char *text, enum text_style style);
 void term_unsigned(uint32_t value);

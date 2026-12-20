@@ -2,7 +2,7 @@
 module vga_mmio(
     input wire clk, reset, valid,
     input wire [9:0] x, y,
-    input wire screen_write, first_write, cursor_write,
+    input wire screen_write, first_write, cursor_write, theme_write,
     input wire [14:0] address,
     input wire [31:0] write_data, aligned,
     input wire [3:0] lanes,
@@ -13,14 +13,17 @@ module vga_mmio(
     (* ram_style = "block" *) reg [31:0] cells [0:8191];
     reg [6:0] first_row;
     reg [15:0] cursor;
+    reg [1:0] theme;
     reg [23:0] blink;
     always @(posedge clk) begin
         if (reset) begin
             first_row <= 0;
             cursor <= 0;
+            theme <= 0;
             blink <= 0;
         end else begin
             if (first_write) first_row <= write_data[6:0];
+            if (theme_write) theme <= write_data[1:0];
             if (cursor_write) cursor <= write_data[15:0];
             blink <= blink + 1'b1;
         end
@@ -79,7 +82,11 @@ module vga_mmio(
             default: ink = 12'hdee;
         endcase
     end
-    wire [11:0] paper = line_q == 0 ? HEADER_BG : BG;
-    assign rgb = !enabled_q ? BG : inside_q && cursor_q ? 12'h5ec :
-                 inside_q && (glyph[dot_q] ^ selected_q) ? ink : paper;
+    wire [11:0] bg = theme==1 ? 12'h210 : theme==2 ? 12'h011 : BG;
+    wire [11:0] header = theme==1 ? 12'h531 : theme==2 ? 12'h142 : HEADER_BG;
+    wire [11:0] accent = theme==1 ? 12'hfb4 : theme==2 ? 12'h4f8 : 12'h5ec;
+    wire [11:0] color = !theme || style_q==3 || style_q==4 ? ink :
+                        style_q==1 ? accent : theme==1 ? 12'hfd8 : 12'hafa;
+    assign rgb = !enabled_q ? bg : inside_q && cursor_q ? accent :
+                 inside_q && (glyph[dot_q] ^ selected_q) ? color : line_q==0 ? header : bg;
 endmodule

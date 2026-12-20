@@ -1,5 +1,5 @@
 // Run with Node.js 22.2+. No external packages or administrator rights needed.
-import { filesystem, share, CD, FETCH } from './files.mjs'
+import { filesystem, share, CD, CLOCK } from './files.mjs'
 import { player, START, HOLD } from './media.mjs'
 import { questions, ASK, APPLY } from './codex.mjs'
 import { builds, BUILD, BOOT } from './build.mjs'
@@ -115,7 +115,7 @@ export function service(files,media,qa,apps) {
         } else if (media && m.type>=START && m.type<=HOLD) {
           try { data=media.dispatch(m.type,m.data,session) }
           catch (err) { flags=6; data=Buffer.from(err.reason || 'MEDIA ERROR') }
-        } else if (files && m.type>=CD && m.type<=FETCH) {
+        } else if (files && m.type>=CD && m.type<=CLOCK) {
           try { data = files.dispatch(m.type,m.data) }
           catch (err) {
             flags = 6

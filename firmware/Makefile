@@ -7,8 +7,9 @@ LDFLAGS = -nostdlib -nostartfiles -Wl,--no-relax,-T,sections.ld,--build-id=none
 .PHONY: all
 all: program.mem data.mem
 
-terminal.elf: startup.S main.c terminal.c terminal.h editor.c editor.h net.c net.h fs.c fs.h media.c media.h ask.c ask.h boot.c boot.h mmio.h sections.ld
-	$(CC) $(CFLAGS) $(LDFLAGS) startup.S main.c terminal.c editor.c net.c fs.c media.c ask.c boot.c -o $@
+SOURCES = startup.S main.c terminal.c editor.c net.c fs.c media.c ask.c boot.c shell.c calc.c
+terminal.elf: $(SOURCES) $(wildcard *.h) sections.ld Makefile
+	$(CC) $(CFLAGS) $(LDFLAGS) $(SOURCES) -lgcc -o $@
 
 .INTERMEDIATE: program.bin data.bin
 %.mem: %.bin make_mem.py

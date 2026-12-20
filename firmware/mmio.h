@@ -7,6 +7,7 @@
 #define TEXT_WORDS ((volatile uint32_t *)0x00200000u)
 #define VGA_FIRST_ROW REG32(0x00208000u)
 #define VGA_CURSOR    REG32(0x00208004u)
+#define VGA_THEME REG32(0x00208008)
 #define VGA_ENABLED   (1u << 15)
 #define VGA_HIDE_CURSOR (1u << 14)
 #define KEY_PAGE_UP   0x80u

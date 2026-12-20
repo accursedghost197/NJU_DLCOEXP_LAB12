@@ -85,6 +85,7 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
     wire valid;
     wire [11:0] rgb,text_rgb;
     vga_mmio screen(.clk(clk), .reset(reset), .valid(valid), .x(x), .y(y),
+        .theme_write(store && !cpu_reset && !running && memop==2 && address==32'h00208008),
         .screen_write(screen_write), .first_write(first_write), .cursor_write(cursor_write),
         .address(address[14:0]), .write_data(write_data), .lanes(lanes), .aligned(aligned), .rgb(text_rgb),.read_pair(screen_read));
     media_scanout display(.clk(clk),.x(x),.y(y),.pixel_write(pixel_write),

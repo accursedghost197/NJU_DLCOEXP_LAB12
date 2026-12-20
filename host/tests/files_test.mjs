@@ -7,6 +7,7 @@ import dgram from 'node:dgram'
 import { once } from 'node:events'
 import { listen, CONTROL, service, encode, decode, HELLO, CANCEL } from '../lab12d.mjs'
 import { filesystem, CD, LIST, READ, OPEN, MKDIR, BEGIN, DATA, COMMIT, FETCH } from '../files.mjs'
+import { COMPLETE, SEARCH, COPY, MOVE, REMOVE, DELETE, CLOCK } from '../files.mjs'
 
 const temp=fs.mkdtempSync(fileURLToPath(new URL('../../../lab12-fstest-', import.meta.url)))
 const external=fs.mkdtempSync(temp+'-outside-')
@@ -50,6 +51,27 @@ try {
   rpc(HELLO)
   assert.equal(rpc(CD,'/..').toString(),'/')
   rpc(MKDIR,'/notes')
+  assert.match(rpc(CLOCK,'').toString(),/^\d\d:\d\d:\d\d$/)
+  const tab=(s,d=0)=>rpc(COMPLETE,Buffer.concat([Buffer.of(d),Buffer.from(s)])).toString()
+  assert.equal(tab('/no',1),'tes/\n')
+  fs.writeFileSync(path.join(temp,'test1'),'a\nb test\nc')
+  assert.equal(tab('/te'),'st1\n')
+  rpc(COPY,'/test1\0/test2')
+  assert.equal(tab('/te'),'st\ntest1  test2')
+  rpc(COPY,'/test1\0/test2','EXISTS')
+  rpc(MOVE,'/test2\0/test3')
+  assert.equal(fs.existsSync(path.join(temp,'test2')),false)
+  assert.equal(fetchAll(rpc(SEARCH,'test\0/test3')).toString(),'2 b test')
+  rpc(REMOVE,'/notes','FILES ONLY')
+  const oldTicket=rpc(REMOVE,'/test1').subarray(0,4)
+  fs.writeFileSync(path.join(temp,'test1'),'changed')
+  rpc(DELETE,oldTicket,'CONFLICT')
+  for (const name of ['/test1','/test3']) {
+    const t=rpc(REMOVE,name).subarray(0,4)
+    assert.equal(rpc(DELETE,t).toString(),'Removed')
+    rpc(DELETE,t,'EXPIRED')
+  }
+  console.log('PASS path completion, search, exclusive file operations and versioned removal')
   assert.equal(rpc(CD,'/notes/./').toString(),'/notes')
   for (const p of ['/../escape','/C:/a','//remote/a','/a:b','/a\\b','/con.txt','/abc.','/nul','/.lab12-x'])
     rpc(OPEN,p,'DENIED')
