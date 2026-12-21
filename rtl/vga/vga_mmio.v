@@ -13,18 +13,23 @@ module vga_mmio(
     (* ram_style = "block" *) reg [31:0] cells [0:8191];
     reg [6:0] first_row;
     reg [15:0] cursor;
+    reg show_mascot;
     reg [1:0] theme;
     reg [23:0] blink;
     always @(posedge clk) begin
         if (reset) begin
             first_row <= 0;
             cursor <= 0;
+            show_mascot <= 0;
             theme <= 0;
             blink <= 0;
         end else begin
             if (first_write) first_row <= write_data[6:0];
             if (theme_write) theme <= write_data[1:0];
-            if (cursor_write) cursor <= write_data[15:0];
+            if (cursor_write) begin
+                cursor <= write_data[15:0];
+                show_mascot <= write_data[16];
+            end
             blink <= blink + 1'b1;
         end
     end
@@ -115,7 +120,24 @@ module vga_mmio(
         end
     endfunction
     wire [3:0] desktop_color=glyph[dot_q] ? {selected_q,style_q} : paper_q;
+    // Two synchronous lookups match the cell and glyph pipeline. A zero
+    // index leaves the landscape visible. Only the launcher sets bit 16.
+    (* rom_style="block" *) reg [5:0] mascot[0:16383];
+    (* rom_style="distributed" *) reg [11:0] fur[0:63];
+    initial $readmemh("mascot.mem",mascot);
+    initial $readmemh("mascot_palette.mem",fur);
+    wire [9:0] sx=x-10'd354, sy=y-10'd192;
+    reg [5:0] index_d;
+    reg in_sprite_d, opaque_q;
+    reg [11:0] sprite_q;
+    always @(posedge clk) begin
+        in_sprite_d <= valid && show_mascot && sx<256 && sy<256;
+        index_d <= mascot[{sy[7:1],sx[7:1]}];
+        opaque_q <= in_sprite_d && index_d!=0;
+        sprite_q <= fur[index_d];
+    end
     assign rgb = !enabled_q ? bg :
+                 opaque_q ? sprite_q :
                  inside_q && |paper_q ? palette(desktop_color) :
                  inside_q && cursor_q ? accent :
                  inside_q && (glyph[dot_q] ^ selected_q) ? color : line_q==0 ? header : bg;

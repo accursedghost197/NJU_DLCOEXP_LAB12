@@ -32,7 +32,12 @@ static void put32(unsigned char *b,unsigned v) {
     b[0]=v>>24; b[1]=v>>16; b[2]=v>>8; b[3]=v;
 }
 
+static char last_error[63];
+const char *media_error(void) { return last_error; }
 static void stop(const char *why) {
+    unsigned i=0;
+    while (i+1<sizeof last_error && why[i]) { last_error[i]=why[i]; ++i; }
+    last_error[i]=0;
     CONTROL=0;
     if (mode!=BARS) {
         if (timed) elapsed=(paused ? pause_time:MILLIS)-started;
@@ -72,6 +77,7 @@ int media_command(const char *cmd,const char *arg) {
         term_newline();
         return 1;
     }
+    last_error[0]=0;
     mode=fps ? VIDEO:STILL;
     waiting=START;
     token=receiving=paused=host_paused=timed=0;

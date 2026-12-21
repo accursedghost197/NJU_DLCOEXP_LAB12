@@ -176,13 +176,14 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
     endtask
     task capture_frame;
         input [8*64-1:0] filename;
-        integer fp, pixels;
+        integer fp, pixels, covered, addr;
+        reg [5:0] index;
         reg [8:0] title_row;
         reg [11:0] expected;
         begin
             fp = $fopen(filename, "w");
             if (!fp) $fatal(1,"cannot create VGA capture");
-            pixels = 0;
+            pixels = 0; covered = 0;
             title_row = 9'h018; // glyph 't', fifth row, least-significant bit at left
             wait(visible_q && x_q == 0 && y_q == 0);
             while (pixels < 640*480) begin
@@ -195,12 +196,21 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
                         expected = title_row[x_q-14] ? 12'heff : 12'h245;
                         if ({r,g,b} !== expected) $fatal(1,"title glyph pixel %0d",x_q);
                     end
+                    if (filename=="desktop_rgb.hex" && x_q>=354 && x_q<610 && y_q>=192 && y_q<448) begin
+                        addr=((y_q-192)>>1)*128+((x_q-354)>>1);
+                        index=dut.screen.mascot[addr];
+                        if (index!==0) begin
+                            if ({r,g,b}!==dut.screen.fur[index]) $fatal(1,"mascot alignment %0d %0d",x_q,y_q);
+                            covered=covered+1;
+                        end else if (dut.screen.opaque_q) $fatal(1,"transparent pixel covered");
+                    end else if (dut.screen.opaque_q) $fatal(1,"mascot leaked outside desktop");
                     if ((^{r,g,b}) === 1'bx) $fatal(1,"undefined active pixel");
                     if ({hs,vs} !== 2'b11) $fatal(1,"sync during active pixel");
                     $fdisplay(fp,"%03x",{r,g,b});
                     pixels = pixels+1;
                 end
             end
+            if (filename=="desktop_rgb.hex" && covered<30000) $fatal(1,"missing wallpaper");
             $fclose(fp);
         end
     endtask
@@ -239,6 +249,7 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
             page_key(8'h74); repeat (100000) @(posedge dut.clk);
             expect_text(20,17,2,"WB");
             type_text(" "); repeat (100000) @(posedge dut.clk);
+            type_text("q"); repeat (80000) @(posedge dut.clk);
             expect_text(0,60,9," PLAY ");
             keys.kbd_sendcode('h76); prompt_line=prompt_line+1; await_prompt;
             expect_text(prompt_line-1,3,0,"trace demo");
@@ -539,12 +550,33 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
             expect_text(0,1,2,"OK");
             expect_text(1,1,2,"Exit 7");
             boot_reset(0);
+            command("trace first","App trace: first",2);
             type_text("netboot loop"); enter(0);
             peer.file_rpc(68,4,4,"loop",32'd903);
             peer.app_manifest(2,65,32'd903,4);
             peer.app_parts(2,0);
             after_app(1,2);
             expect_text(0,1,3,"App watchdog");
+            if (dut.history.count!==256 || !dut.history.app || dut.history.cycles!==256 ||
+                dut.history.samples[0][79:0]!==80'hc000 ||
+                dut.history.samples[1][31:0]!==32'hc000c001)
+                $fatal(1,"app first window: count=%d cycles=%d first IF=%h",
+                       dut.history.count,dut.history.cycles,dut.history.samples[0][15:0]);
+            type_text("desktop"); keys.kbd_sendcode('h5a);
+            wait(dut.screen.show_mascot);
+            type_text("4"); wait(!dut.screen.show_mascot);
+            wait(dut.screen.cursor===16'hc000);
+            expect_text(0,2,1,"APP FIRST");
+            if (dut.history.cycles!==256) $fatal(1,"desktop overwrote trace");
+            keys.kbd_sendcode('h76); wait(dut.screen.show_mascot);
+            keys.kbd_sendcode('h76); prompt_line=prompt_line+1; await_prompt;
+            $display("PASS M12/M13 desktop opens retained first window without overwriting it");
+            boot_reset(0);
+            type_text("netboot loop"); enter(0);
+            peer.file_rpc(68,4,4,"loop",32'd903);
+            peer.app_manifest(2,65,32'd903,4);
+            peer.app_parts(2,0);
+            after_app(1,2);
             if (dut.history.count!==256 || !dut.history.app || dut.history.cycles<7900 ||
                 dut.history.head!==dut.history.cycles[7:0]) $fatal(1,"app trace wrap");
             type_text("trace"); keys.kbd_sendcode('h5a);
@@ -558,6 +590,8 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
             start_boot(3);
             after_app(1,3);
             expect_text(0,1,3,"App fetch fault");
+            if (dut.history.samples[dut.history.count-1][15:0]!==16'h7fff)
+                $fatal(1,"invalid application fetch shown as ROM code");
             boot_reset(1);
             start_boot(4);
             after_app(1,4);

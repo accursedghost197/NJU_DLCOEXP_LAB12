@@ -74,7 +74,8 @@ static void draw(void) {
             unsigned slot=(word(n,j>>1)>>((j&1)*16))&65535;
             unsigned x=7+7*j;
             unsigned color=j==2?PROMPT:(j<2 && (flags&FLUSH))?ERROR_TEXT:NORMAL;
-            if (!(slot&0x8000)) text(y,x,"-----",NORMAL);
+            if (j==0 && slot==0x7fff) text(y,x,"INVAL",ERROR_TEXT);
+            else if (!(slot&0x8000)) text(y,x,"-----",NORMAL);
             else number(y,x+4,(slot&32767)<<2,5,color|(cur?8:0));
         }
         text(y,42,op(word(n,3)),cur?9:RESULT);
@@ -104,6 +105,8 @@ static void draw(void) {
         number(21,21,word(selected,5),8,RESULT);
         if (f&STORE) { text(21,25,"rs2",NORMAL); number(21,37,word(selected,6),8,RESULT); }
     } else text(21,7,"--",NORMAL);
+    if ((word(selected,0)&65535)==0x7fff)
+        text(23,1,"IF address outside image or unaligned (may be speculative)",ERROR_TEXT);
     text(22,1,"WB",PROMPT);
     if (f&WRITE) {
         text(22,7,"x",NORMAL); decimal(22,9,(f>>9)&31,2,RESULT);
@@ -167,6 +170,9 @@ void trace_command(const char *arg) {
     draw();
     VGA_CURSOR=VGA_ENABLED|VGA_HIDE_CURSOR;
 }
+void trace_latest(void) {
+    trace_command((CONTROL&511) ? "":"demo");
+}
 int trace_active(void) { return active; }
 int trace_key(unsigned event) {
     if (!active) return 0;
@@ -179,7 +185,6 @@ int trace_key(unsigned event) {
         if (playing && selected==count-1) selected=0;
         last_ms=MILLIS;
     } else {
-        playing=0;
         if (k==HOME) selected=0;
         else if (k==END) selected=count-1;
         else if (k==LEFT || k==UP || k==KEY_PAGE_UP) {
@@ -195,7 +200,8 @@ int trace_key(unsigned event) {
                 else n=n?n-1:count-1;
                 if ((word(n,2)>>16)&(STALL|FLUSH)) { selected=n; break; }
             }
-        }
+        } else return 1;
+        playing=0;
     }
     draw();
     return 1;

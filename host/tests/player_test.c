@@ -115,5 +115,6 @@ int main(void) {
     media_poll(); assert(waiting==READY);
     reply(0); MILLIS+=15000; media_poll();
     assert(!mode && !CONTROL && !strcmp(notice,"Decode timeout"));
+    assert(!strcmp(media_error(),"Decode timeout"));
     puts("PASS media client: pause, resume, timeout, vblank ACK, EOF, missing mask, heartbeat, Ctrl+C and disconnect");
 }

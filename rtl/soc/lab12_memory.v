@@ -7,6 +7,7 @@ module lab12_memory(
     input wire ram_write, running, app_write, code_write,
     input wire [15:0] text_bytes,
     output wire [31:0] instruction, code_read,
+    output wire invalid_fetch,
     output reg fetch_error,
     output reg [31:0] ram_read
 );
@@ -23,11 +24,13 @@ module lab12_memory(
     wire [31:0] word=select_app ? app_q:ram_q;
     reg [1:0] offset;
     reg [2:0] read_op;
+    // The trace samples IF on this edge, before fetch_error is registered.
+    assign invalid_fetch=pc[1:0]!=0 || (running ?
+        (pc[31:16]!=16'h0001 || pc[15:0]>=text_bytes) : |pc[31:16]);
     integer i;
     always @(posedge clk) begin
         fetch_app<=running;
-        fetch_error<=pc[1:0]!=0 || (running ?
-            (pc[31:16]!=16'h0001 || pc[15:0]>=text_bytes) : |pc[31:16]);
+        fetch_error<=invalid_fetch;
         rom_q<=rom[pc[15:2]];
         code_q<=app_code[pc[14:2]];
         if (code_write) app_code[address[14:2]]<=aligned;

@@ -58,7 +58,7 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
     wire running, loading, cpu_reset, app_write, code_write, load, fetch_error, fetch_fault;
     wire [15:0] text_bytes;
     wire [31:0] boot_pc, loader_read, code_read;
-    wire io_allowed;
+    wire io_allowed, invalid_fetch, first_fetch;
     wire [31:0] io_read;
     board_io #(.MS(TIMER_HZ/1000)) panel(
         .clk(clk),.reset(reset),.switches(SW),.buttons({BTNR,BTNL,BTND,BTNU,BTNC}),
@@ -68,12 +68,14 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
     app_loader #(.WATCHDOG(WATCHDOG)) loader(
         .clk(clk),.reset(reset),.auto_switch(auto_pipe[1]),.io_allowed(io_allowed),.store(store),.load(load),
         .fetch_fault(fetch_fault),.address(address),.write_data(write_data),.memop(memop),
-        .running(running),.loading(loading),.text_bytes(text_bytes),.cpu_reset(cpu_reset),
+        .running(running),.loading(loading),.text_bytes(text_bytes),.cpu_reset(cpu_reset),.first_fetch(first_fetch),
         .boot_pc(boot_pc),.read_data(loader_read));
     wire [255:0] trace_sample;
+    // Reserve a non-valid IF code so an out-of-bank PC cannot alias ROM.
+    wire [15:0] trace_if=invalid_fetch ? 16'h7fff : trace_sample[15:0];
     wire [31:0] trace_read;
-    pipeline_trace history(.clk(clk),.reset(reset),.cpu_reset(cpu_reset),.running(running),
-        .sample(trace_sample),.address(address),.wdata(write_data),
+    pipeline_trace history(.clk(clk),.reset(reset),.cpu_reset(cpu_reset && !first_fetch),.running(running),
+        .sample({trace_sample[255:16],trace_if}),.address(address),.wdata(write_data),
         .write(store && memop==2),.read_data(trace_read));
     wire [6:0] perf_events;
     wire [31:0] perf_read;
@@ -89,7 +91,7 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
     // The pipeline advances on the falling edge. Both RAM and MMIO sample on the rising edge.
     lab12_memory memory(.clk(clk), .running(running), .app_write(app_write),
         .code_write(code_write), .code_read(code_read), .text_bytes(text_bytes),
-        .fetch_error(fetch_error), .pc(pc), .address(address), .aligned(aligned), .lanes(lanes),
+        .fetch_error(fetch_error), .invalid_fetch(invalid_fetch), .pc(pc), .address(address), .aligned(aligned), .lanes(lanes),
         .memop(memop), .ram_write(ram_write), .instruction(instruction), .ram_read(ram_read));
     lab12_mmio bus(.clk(clk), .reset(cpu_reset), .running(running),.loading(loading),
         .app_write(app_write),.code_write(code_write),.loader_read(loader_read),.code_read(code_read), .store(store), .address(address),

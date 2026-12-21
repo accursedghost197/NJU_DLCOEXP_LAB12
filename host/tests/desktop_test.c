@@ -49,7 +49,10 @@ int perf_active(void) { return running==5; }
 int trace_active(void) { return running==6; }
 int devices_command(const char *a,const char *b) { (void)a; (void)b; running=4; return 1; }
 void perf_open(void) { running=5; }
-void trace_command(const char *s) { assert(!strcmp(s,"demo")); running=6; }
+static const char *error="";
+void trace_latest(void) { running=6; }
+const char *media_error(void) { return error; }
+const char *fs_open_error(void) { return error; }
 int perf_key(unsigned e) { (void)e; return 0; }
 int trace_key(unsigned e) { (void)e; return 0; }
 int devices_key(unsigned e) { (void)e; return 0; }
@@ -79,7 +82,7 @@ static void check(unsigned code,const char *s,unsigned n) {
 int main(void) {
     link_status=0;
     desktop_open(0,"");
-    assert(screen==HOME_SCREEN && overlay);
+    assert(screen==HOME_SCREEN && overlay && (cursor&VGA_MASCOT));
     key('f'); assert(!op && screen==FILES);
     key(ESC);
     for (int i=3;i<=6;++i) {
@@ -88,6 +91,8 @@ int main(void) {
     }
     link_status=3; key('f');
     check(DIRECTORY,"\0\0\0\0/",5); listing();
+    key(CTRL|'n'); key(CTRL|'d'); key(CTRL|'f');
+    assert(!op && !dialog);
     key(DOWN); key(CTRL|'c'); key(CTRL|'v'); key(CTRL|'a'); type("dup.txt\r");
     check(COPY,"/a b.txt\0/dup.txt",17);
     key(ESC); assert(op==COPY);
@@ -95,10 +100,13 @@ int main(void) {
     key('r'); key(CTRL|'a'); type("b.txt\r");
     check(MOVE,"/a b.txt\0/b.txt",15);
     reply(MOVE,"OK",2); listing();
+    assert(!clip[0]);
+    key(DOWN); key(CTRL|'c'); key(UP);
     key(DELETE_KEY); check(REMOVE,"/a b.txt",8);
     reply(REMOVE,"abcd/a b.txt",12); key('n'); assert(!op && aborted==1);
     key(DELETE_KEY); reply(REMOVE,"abcd/a b.txt",12); key('y');
     check(DELETE_FILE,"abcd",4); reply(DELETE_FILE,"OK",2); listing();
+    assert(!strcmp(clip,"/x.JPG"));
     key('d'); type("work\r"); check(MKDIR,"/work",5); reply(MKDIR,"/work",5); listing();
     key('n'); type("new.txt\r"); assert(running==1 && !strcmp(opened,"/new.txt"));
     running=0; desktop_poll(); listing();
@@ -111,6 +119,7 @@ int main(void) {
     assert(!count && !strcmp(dir,"/notes"));
     key(CTRL|'v'); key('\r'); check(MOVE,"/z.gif\0/notes/z.gif",19);
     reply(MOVE,"OK",2);
+    assert(!clip[0]);
     reply(DIRECTORY,"bad",3); assert(!count && !strcmp(dir,"/notes"));
     key(ESC); key(ESC); assert(!desktop_active() && !overlay);
     desktop_open(1,"/notes");
@@ -118,7 +127,21 @@ int main(void) {
     reply(DIRECTORY,many,sizeof many-1);
     key(KEY_PAGE_DOWN); check(DIRECTORY,"\0\0\0\16/notes",10);
     reply(DIRECTORY,"\0\0\0\17/notes\nz",12);
-    assert(start==14 && !strcmp(names[0],"z"));
+    assert(start==14 && !strcmp(names[0],"z") && !(cursor&VGA_MASCOT));
+    key(UP); reply(DIRECTORY,many,sizeof many-1);
+    assert(start==0 && selected==13 && !strcmp(names[selected],"n"));
+    key('3'); reply(DIRECTORY,"\0\0\0\2/media\nx.png\ny.jpg",22);
+    assert(selected==0 && !strcmp(dir,"/media"));
+    key('\r'); assert(running==3);
+    running=0; error="Decode timeout"; desktop_poll();
+    assert(overlay && !op && (TEXT_CELLS[22*128+4]&255)=='D');
+    key('e'); assert(running==1);
+    running=0; error="ASCII text only"; desktop_poll();
+    assert(overlay && !op && (TEXT_CELLS[22*128+4]&255)=='A');
     key(ESC); assert(!overlay);
+    desktop_open(0,"");
+    key('3'); assert(running==5 && !overlay);
+    running=0; op=2; desktop_poll();
+    assert(!desktop_active() && !overlay); // allow shell cancellation during a network test
     puts("PASS M13 desktop launcher, paged files, editor, media, clipboard and delete confirmation");
 }

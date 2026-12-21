@@ -139,5 +139,10 @@ int main(void) {
     response("abcd/notes/x",12,1);
     key('y'); assert(kind==DELETE_FILE && net_length==4);
     response("Removed",7,1);
+    assert(fs_command("edit","x"));
+    response("DENIED",6,-1);
+    assert(!strcmp(fs_open_error(),"DENIED"));
+    assert(fs_command("edit","y") && !*fs_open_error());
+    key(ESC);
     puts("PASS filesystem client: editor, undo, save, completion and delete confirmation");
 }

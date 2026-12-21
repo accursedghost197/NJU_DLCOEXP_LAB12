@@ -14,7 +14,9 @@ set sources [glob [file join $project_dir board *.v]]
 foreach group {cpu soc keyboard vga net} {
     lappend sources {*}[glob [file join $project_dir rtl $group *.v]]
 }
-lappend sources [file join $project_dir rtl vga font.mem]
+foreach image {font.mem mascot.mem mascot_palette.mem} {
+    lappend sources [file join $project_dir rtl vga $image]
+}
 foreach item {program.mem data.mem} {
     lappend sources [file join $project_dir firmware $item]
 }

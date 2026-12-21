@@ -7,7 +7,7 @@ module app_loader #(parameter integer WATCHDOG=125000000)(
     input wire [2:0] memop,
     output reg running, loading,
     output reg [15:0] text_bytes,
-    output wire cpu_reset, output wire [31:0] boot_pc,
+    output wire cpu_reset, first_fetch, output wire [31:0] boot_pc,
     output wire [31:0] read_data
 );
     localparam BASE=32'h00600000;
@@ -23,6 +23,9 @@ module app_loader #(parameter integer WATCHDOG=125000000)(
     reg reading_output;
     reg [31:0] control;
     assign cpu_reset=reset || |restart;
+    // The final restart edge reads the entry instruction from synchronous
+    // BRAM. The CPU consumes it on the immediately following falling edge.
+    assign first_fetch=running && restart==1 && !reset;
     assign boot_pc=running ? 32'h10000 : 0;
     wire word_write=store && memop==2;
     wire put_char=running && word_write && address==BASE+4;

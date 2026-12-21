@@ -80,7 +80,15 @@ static void output(const char *s,int error) {
     term_prompt();
 }
 
+// Retain open errors across the return from a child editor to Files.
+static char open_error[63];
+const char *fs_open_error(void) { return open_error; }
 static void failed(const char *error) {
+    if (!editing && original==OPEN) {
+        unsigned i=0;
+        while (i+1<sizeof open_error && error[i]) { open_error[i]=error[i]; ++i; }
+        open_error[i]=0;
+    }
     waiting=paused=0;
     if (editing) term_notice(error);
     else {
@@ -178,7 +186,7 @@ int fs_command(const char *cmd,const char *arg) {
     else if (!make_path(!*arg && kind==CD ? "/":arg)) term_print("Path too long",ERROR_TEXT);
     else {
         original=kind;
-        if (kind==OPEN) length=0;
+        if (kind==OPEN) { length=0; open_error[0]=0; }
         if (net_file_request(kind,add_path(0))) {
             waiting=kind;
             term_notice("Loading... Esc cancels");

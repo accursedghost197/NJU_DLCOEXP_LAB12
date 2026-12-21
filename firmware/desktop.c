@@ -18,6 +18,7 @@ enum { NIGHT=1, BLUE, STEEL, MINT, GOLD, CORAL, WHITE, PLUM,
        PURPLE, ROSE, LILAC, GREEN, ICE, SHADOW, SNOW };
 
 static unsigned screen, app, child, direct, last_time, last_session;
+static unsigned last_on_page, pasted;
 static unsigned start, selected, total, count, target, waiting, dialog, used, cut;
 static unsigned header[35];
 static char dir[256], path[256], clip[256], input[MAX_NAME+1];
@@ -103,7 +104,7 @@ static void home(void) {
     fill(0,27,70,2,NIGHT);
     label(3,27,"Arrows / Tab   Select        Enter   Launch        Esc   Terminal",MINT,NIGHT);
     label(3,28,"F   Files         T   Terminal         1 - 6   Quick launch",ICE,NIGHT);
-    VGA_CURSOR=VGA_ENABLED|VGA_HIDE_CURSOR;
+    VGA_CURSOR=VGA_ENABLED|VGA_HIDE_CURSOR|VGA_MASCOT;
 }
 static void message(const char *s) {
     fill(3,22,64,1,NIGHT);
@@ -170,7 +171,7 @@ static void request(unsigned op,unsigned n) {
     message(op==DIRECTORY?"Reading directory...":"Waiting for host...");
 }
 static void browse(const char *p,unsigned offset) {
-    target=offset;
+    target=offset; last_on_page=0;
     for (unsigned i=0;i<4;++i) net_data[3-i]=offset>>(8*i);
     request(DIRECTORY,put(4,p));
 }
@@ -190,7 +191,10 @@ static int join(const char *base,const char *name) {
 static void open_file(unsigned type) {
     if (net_busy() || (REG32(0x00500000)&3)!=3) { message("Offline or busy"); return; }
     restore(); child=1;
-    if (type==IMAGE || type==VIDEO) media_command(type==IMAGE?"view":"play",path);
+    if (type==IMAGE || type==VIDEO) {
+        child=2;
+        media_command(type==IMAGE?"view":"play",path);
+    }
     else fs_command("edit",path);
 }
 static void launch(void) {
@@ -198,7 +202,7 @@ static void launch(void) {
     if (app==1) { leave(); return; }
     restore(); child=1;
     if (app==2) perf_open();
-    if (app==3) trace_command("demo");
+    if (app==3) trace_latest();
     if (app==4) devices_command("io","watch");
     if (app==5) media_command("bars","");
 }
@@ -247,6 +251,7 @@ static void accept(void) {
         if (!join(dir,input)) return;
     } else n=put(0,clip);
     net_data[n++]=0;
+    pasted=action==PASTE;
     request(action==RENAME || cut?MOVE:COPY,put(n,path));
 }
 static void edit_name(unsigned k,unsigned ch,unsigned ctrl) {
@@ -299,8 +304,8 @@ static void manage(unsigned k,unsigned ch,unsigned ctrl) {
         if (n>1) --n;
         copy(path,dir); path[n]=0; browse(path,0); return;
     }
-    if (ch=='f') { browse(dir,start); return; }
-    if (ch=='n' || ch=='d') { begin(ch=='n'?NEW_FILE:NEW_FOLDER,""); return; }
+    if (!ctrl && ch=='f') { browse(dir,start); return; }
+    if (!ctrl && (ch=='n' || ch=='d')) { begin(ch=='n'?NEW_FILE:NEW_FOLDER,""); return; }
     if (!count) return;
     if (ctrl && (ch=='c' || ch=='x')) {
         if (types[selected]==FOLDER) { message("Select a file"); return; }
@@ -309,7 +314,9 @@ static void manage(unsigned k,unsigned ch,unsigned ctrl) {
     }
     if (ctrl) return;
     if ((k==KEY_PAGE_UP || (k==UP && !selected)) && start) {
-        browse(dir,start-PAGE); return;
+        browse(dir,start-PAGE);
+        last_on_page=k==UP;
+        return;
     }
     if ((k==KEY_PAGE_DOWN || (k==DOWN && selected+1==count)) && start+count<total) {
         browse(dir,start+PAGE); return;
@@ -377,6 +384,9 @@ static int directory(void) {
     unsigned expected=size>target?size-target:0;
     if (!parts || parts-1!=(expected>PAGE?PAGE:expected)) return 0;
     if (target && !expected) { browse(dir,0); return 1; }
+    unsigned same_dir=len(dir)==width[0];
+    for (unsigned j=0;same_dir && j<width[0];++j)
+        if (dir[j]!=net_data[at[0]+j]) same_dir=0;
     for (unsigned i=0;i<parts;++i) {
         char *dest=i?names[i-1]:dir;
         unsigned n=width[i],folder=i && net_data[at[i]+n-1]=='/';
@@ -385,7 +395,8 @@ static int directory(void) {
         dest[n]=0;
         if (i) types[i-1]=folder?FOLDER:kind(dest);
     }
-    if (start!=target || selected>=expected) selected=0;
+    if (last_on_page && parts>1) selected=parts-2;
+    else if (!same_dir || start!=target || selected>=expected) selected=0;
     start=target; total=size; count=parts-1;
     window(); return 1;
 }
@@ -394,10 +405,17 @@ void desktop_poll(void) {
     if (child) {
         if (trace_active() || devices_active() || perf_active() || media_active() || fs_busy()) return;
         // A monitor network test can finish after its window is closed.
-        if (net_ready()) { screen=child=0; return; }
+        if (net_ready() || (screen==HOME_SCREEN && app==2 && net_busy())) {
+            screen=child=0; return;
+        }
         if (net_busy()) return;
+        unsigned closed=child;
         child=0; park();
-        if (screen==FILES) files(); else home();
+        if (screen==FILES) {
+            const char *error=closed==2 ? media_error():fs_open_error();
+            if (*error) { wallpaper_draw(); window(); message(error); }
+            else files();
+        } else home();
         return;
     }
     if (last_time!=TIMER_SECONDS || last_session!=net_session()) clock_bar();
@@ -415,7 +433,13 @@ void desktop_poll(void) {
         for (unsigned i=0;i<4;++i) ticket[i]=net_data[i];
         begin(CONFIRM,names[selected]);
     } else {
-        if (op==MOVE || op==DELETE_FILE) clip[0]=0;
+        // A rename or removal unrelated to the copied file keeps the clipboard.
+        if (op==MOVE && pasted) clip[0]=0;
+        else if ((op==MOVE || op==DELETE_FILE) && clip[0] && join(dir,names[selected])) {
+            unsigned i=0;
+            while (clip[i] && clip[i]==path[i]) ++i;
+            if (!clip[i] && !path[i]) clip[0]=0;
+        }
         browse(dir,start);
     }
 }
