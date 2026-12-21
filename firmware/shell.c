@@ -5,6 +5,7 @@
 #include "net.h"
 #include "ask.h"
 #include "perf.h"
+#include "boot.h"
 
 static const struct command { const char *name,*usage; } commands[]={
     {"help","help [COMMAND]       List commands or show usage"},
@@ -37,7 +38,10 @@ static const struct command { const char *name,*usage; } commands[]={
     {"ask","ask QUESTION | ask + FOLLOWUP | ask /new   Y/N review edits"},
     {"askfile","askfile FILE         Y/N confirm sending text"},
     {"asksave","asksave NAME.txt     Save completed answer in /notes"},
-    {"build","build NAME           Recompile demo, ok or loop"},
+    {"apps","apps                 List C++ programs in /src and samples"},
+    {"new","new NAME             Create /src/NAME.cpp from a starter"},
+    {"src","src NAME             Edit /src/NAME.cpp, Ctrl+S saves"},
+    {"build","build NAME           Recompile /src/NAME.cpp"},
     {"load","load NAME            Download and verify image"},
     {"run","run NAME             Run a loaded image offline"},
     {"netboot","netboot NAME         Build if changed, load and run"}
@@ -78,7 +82,7 @@ static void help(const char *arg) {
         "CODEX       ask QUESTION    ask + MORE    ask /new",
         "  askfile FILE    asksave NAME.txt    Y/N review changes",
         "RV32I       build NAME    load NAME    run NAME    netboot NAME",
-        "  Targets    demo    ok    loop"
+        "  apps      new NAME    src NAME    Tab completes program names"
     };
     for (unsigned i=0;i<COUNT(menu);++i) line(menu[i],menu[i][0]==' ' ? NORMAL:PROMPT);
 }
@@ -172,9 +176,14 @@ void shell_tab(void) {
     else if (eq(cmd,"net")) complete(end,net,COUNT(net));
     else if (eq(cmd,"bench")) complete(end,kernels,COUNT(kernels));
     else if (eq(cmd,"theme")) complete(end,themes,COUNT(themes));
-    else if (eq(cmd,"build") || eq(cmd,"load") || eq(cmd,"run") || eq(cmd,"netboot"))
-        complete(end,apps,COUNT(apps));
-    else {
+    else if (eq(cmd,"run") && boot_loaded()) {
+        const char *loaded=boot_loaded();
+        complete(end,&loaded,1);
+    } else if (eq(cmd,"src") || eq(cmd,"build") || eq(cmd,"load") || eq(cmd,"run") || eq(cmd,"netboot")) {
+        if (ask_busy() || fs_busy() || net_busy()) term_notice("Busy");
+        else if (net_session()) fs_program_complete(edit.text+end);
+        else complete(end,apps,COUNT(apps));
+    } else {
         char *arg=edit.text+end;
         int pair=eq(cmd,"cp") || eq(cmd,"mv") || eq(cmd,"grep");
         if (pair) {

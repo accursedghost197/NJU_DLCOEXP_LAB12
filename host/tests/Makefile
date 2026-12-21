@@ -25,11 +25,11 @@ terminal_test: terminal_test.c $(FW)/terminal.c $(FW)/editor.c $(FW)/editor.h $(
 	$(CC) $(CFLAGS) $< $(FW)/editor.c -o $@
 net_test: net_test.c $(FW)/net.c $(FW)/net.h $(FW)/terminal.h $(FW)/mmio.h
 	$(CC) $(CFLAGS) $< -o $@
-fs_test: fs_test.c $(FW)/fs.c $(FW)/fs.h $(FW)/editor.c $(FW)/editor.h $(FW)/terminal.c $(FW)/terminal.h $(FW)/net.h $(FW)/mmio.h
+fs_test: fs_test.c $(FW)/program.h $(FW)/fs.c $(FW)/fs.h $(FW)/editor.c $(FW)/editor.h $(FW)/terminal.c $(FW)/terminal.h $(FW)/net.h $(FW)/mmio.h
 	$(CC) $(CFLAGS) $< $(FW)/editor.c -o $@
 player_test: player_test.c $(FW)/media.c $(FW)/media.h $(FW)/net.h $(FW)/terminal.h $(FW)/fs.h $(FW)/mmio.h
 	$(CC) $(CFLAGS) $< -o $@
 ask_test: ask_test.c $(FW)/ask.c $(FW)/ask.h $(FW)/terminal.c $(FW)/editor.c $(FW)/editor.h $(FW)/net.h $(FW)/terminal.h $(FW)/fs.h $(FW)/mmio.h
 	$(CC) $(CFLAGS) $< $(FW)/editor.c -o $@
-boot_test: boot_test.c $(FW)/boot.c $(FW)/boot.h $(FW)/ask.h $(FW)/fs.h $(FW)/net.h $(FW)/terminal.h $(FW)/mmio.h
+boot_test: boot_test.c $(FW)/program.h $(FW)/boot.c $(FW)/boot.h $(FW)/ask.h $(FW)/fs.h $(FW)/net.h $(FW)/terminal.h $(FW)/mmio.h
 	$(CC) $(CFLAGS) $< -o $@

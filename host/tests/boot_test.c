@@ -108,6 +108,10 @@ int main(void) {
     assert(!state && MODE==2 && !memcmp(CODE,bytes,sizeof bytes));
     assert(DATA[0]==0x03020100 && DATA[8191]==0);
     session=0;
+    assert(!strcmp(boot_loaded(),"demo"));
+    assert(boot_command("load","../bad") && MODE==2);
+    assert(!program_name("x.cpp") && !program_name("123"));
+    assert(program_name("x-Y_9")==5 && !program_name("12345678901234567890123456789012"));
     assert(boot_command("run","loop") && MODE==2);
     assert(boot_command("run","demo") && MODE==3);
     MODE=0x10;

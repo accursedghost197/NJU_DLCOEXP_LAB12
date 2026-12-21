@@ -1,5 +1,7 @@
 #pragma once
 #ifdef __cplusplus
+// Both int main() and the original entry share the startup ABI.
+extern "C" int app_main();
 
 // The ROM drains the bounded output port after the application stops.
 inline void put_char(char c) {

@@ -1,4 +1,5 @@
 #include "boot.h"
+#include "program.h"
 #include "ask.h"
 #include "fs.h"
 #include "mmio.h"
@@ -160,6 +161,9 @@ int boot_key(unsigned event) {
     }
     return 1;
 }
+const char *boot_loaded(void) {
+    return (MODE&2) && version ? target:0;
+}
 int boot_command(const char *cmd,const char *arg) {
     unsigned type;
     if (equal_name(cmd,"build")) type=BUILD;
@@ -167,10 +171,9 @@ int boot_command(const char *cmd,const char *arg) {
     else if (equal_name(cmd,"netboot")) type=BOOT;
     else if (equal_name(cmd,"run")) type=0;
     else return 0;
-    unsigned n=0;
-    while (arg[n]) ++n;
+    unsigned n=program_name(arg);
     if (state || ask_busy() || fs_busy() || net_busy()) term_print("Busy",ERROR_TEXT);
-    else if (!n || n>=sizeof target) term_print("Target name required",ERROR_TEXT);
+    else if (!n) term_print("Invalid target name",ERROR_TEXT);
     else if (!type) {
         if ((MODE&2) && version && equal_name(arg,target)) { start(); return 1; }
         term_print("Load this target first",ERROR_TEXT);

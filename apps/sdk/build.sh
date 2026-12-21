@@ -12,7 +12,7 @@ ulimit -v 524288
 riscv64-unknown-elf-g++ -std=c++17 -march=rv32i -mabi=ilp32 -Os -Wall -Wextra \
   -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-pic -fno-builtin \
   -ffreestanding -nostdinc -nostdinc++ -msmall-data-limit=0 -nostdlib -nostartfiles \
-  -fmax-errors=2 -fdiagnostics-color=never -include apps/sdk/io.h \
+  -fmax-errors=2 -fdiagnostics-color=never -Dmain=app_main -include apps/sdk/io.h \
   -Wl,--no-relax,--build-id=none,-T,apps/sdk/app.ld \
-  apps/sdk/crt0.S "$1/main.cpp" -o "$1/app.elf"
+  apps/sdk/crt0.S "$1/main.cpp" -lgcc -o "$1/app.elf"
 riscv64-unknown-elf-objdump -d "$1/app.elf" > "$1/app.dis"

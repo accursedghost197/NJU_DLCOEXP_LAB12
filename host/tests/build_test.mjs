@@ -7,7 +7,7 @@ import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { crc32 } from 'node:zlib'
 import dgram from 'node:dgram'
-import { filesystem } from '../files.mjs'
+import { filesystem, APPS, NEW_APP, APP_COMPLETE } from '../files.mjs'
 import { BUILD,CHECK,MANIFEST,CHUNK,BOOT,builds,image } from '../build.mjs'
 import { listen,encode,decode,HELLO,STATUS,CONTROL } from '../lab12d.mjs'
 
@@ -74,6 +74,29 @@ try {
   await once(client,'listening')
   await rpc(HELLO)
   await rpc(BUILD,'../demo',/Unknown target/)
+  for (const bad of ['not.cpp','a/b','aux','x'.repeat(32),'0bad','a b','..','a\n']) {
+    await rpc(NEW_APP,bad,/Invalid target/)
+    await rpc(BUILD,bad,/Unknown target/)
+  }
+  await rpc(NEW_APP,'demo',/Built-in/)
+  await rpc(BOOT,'missing',/Source not found/)
+  const created=await rpc(NEW_APP,'greet')
+  assert.equal(created.toString(),'Created /src/greet.cpp')
+  assert.deepEqual(await rpc(NEW_APP,'greet',null,seq),created)
+  await rpc(NEW_APP,'greet',/EXISTS/)
+  assert.ok((await rpc(APPS)).subarray(24).toString().split('\n').includes('greet'))
+  assert.equal((await rpc(APP_COMPLETE,'gr')).toString(),'eet\n')
+  const built=await check(await rpc(BUILD,'greet'))
+  const reference=fs.readFileSync(new URL('../../sim/boot_images.mem',import.meta.url),'ascii').split('\n')
+  assert.deepEqual(await download(built),Buffer.from(reference[11].replaceAll(' ',''),'hex'))
+  assert.deepEqual(built,await rpc(MANIFEST,'greet'))
+  fs.writeFileSync(path.join(src,'greet.cpp'),'volatile int x=6,y=7; int main(){return x*y + x/y;}')
+  const changed=await check(await rpc(BOOT,'greet'))
+  assert.notDeepEqual(built,changed)
+  fs.unlinkSync(path.join(src,'greet.cpp'))
+  await rpc(BOOT,'greet',/Source not found/)
+  await rpc(MANIFEST,'greet',/Build first/)
+  console.log('PASS M9 new, list, complete, real custom build, RV32I arithmetic, refresh and removal')
   await rpc(MANIFEST,'demo',/Build first/)
   const ticket=await rpc(BUILD,'demo')
   assert.deepEqual(await rpc(BUILD,'demo',null,seq),ticket)
@@ -135,7 +158,10 @@ try {
 } finally {
   socket?.close()
   client.close()
-  if (fs.existsSync(file)) fs.unlinkSync(file)
+  for (const name of ['greet.cpp','demo.cpp']) {
+    const p=path.join(src,name)
+    if (fs.existsSync(p)) fs.unlinkSync(p)
+  }
   fs.rmdirSync(src)
   fs.rmdirSync(dir)
 }

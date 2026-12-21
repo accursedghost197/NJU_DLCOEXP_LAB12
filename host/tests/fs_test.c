@@ -50,6 +50,17 @@ int main(void) {
     assert(fs_command("cd","notes"));
     assert(kind==CD && net_length==6 && !memcmp(net_data,"/notes",6));
     response("/notes",6,1);
+    assert(fs_command("new","lab-9") && kind==NEW_APP && net_length==5);
+    response("Created /src/lab-9.cpp",22,1);
+    assert(fs_command("src","lab-9") && kind==OPEN && net_length==14);
+    assert(!memcmp(net_data,"/src/lab-9.cpp",14));
+    byte starter[24]={0};
+    response(starter,24,1);
+    assert(editing);
+    key('x'); key(CTRL|'s');
+    assert(kind==BEGIN && !memcmp(net_data+22,"/src/lab-9.cpp",14));
+    key(ESC); key(ESC); key(ESC);
+    assert(!fs_busy());
     assert(fs_command("mkdir","more"));
     assert(kind==MKDIR && !memcmp(net_data,"/notes/more",11));
     response("/notes/more",11,1);

@@ -110,10 +110,12 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 
 ## 6 C++ 下载与拔线运行
 
-目标名仅支持 `demo`、`ok`、`loop`，始终读取 `/src/目标名.cpp`。下表预期输出对应原版示例。
+支持内置 `demo`、`ok`、`loop` 和[自定义程序](m9.md)。目标写名称，省略 `/src/` 和 `.cpp`。下表预期输出对应原版示例。
 
 | 板端命令 | 操作与预期 |
 | --- | --- |
+| `new NAME`、`apps` | `new greet` 新建模板，再用 `apps` 核对，不覆盖已有文件 |
+| `src NAME` | `src greet` 打开源码，Ctrl+S 保存，Esc 退出。输入 `netboot gr` 后按 Tab 再回车，原模板输出 `Hello from greet` 和 `Exit 0` |
 | `build NAME` | `build demo` 重新编译，记录 `Built` 后的镜像号 |
 | `load NAME` | `load demo` 下载，看到 `Loaded, CRC OK` 且镜像号一致后拔网线 |
 | `run NAME` | `run demo` 离线显示 `fib(12) = 144`、`Exit 0`，再用 `hello` 验证已返回终端 |

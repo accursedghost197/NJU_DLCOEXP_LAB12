@@ -1,4 +1,5 @@
 #include "fs.h"
+#include "program.h"
 #include "editor.h"
 #include "net.h"
 #include "terminal.h"
@@ -6,7 +7,7 @@
 // One file transaction at a time. A request may be retried with the same
 // L12N id by net.c. Only a validated response advances the state machine.
 enum { CD=16, LIST, READ, OPEN, MKDIR, BEGIN, DATA, COMMIT, FETCH,
-       COMPLETE, SEARCH, COPY_FILE, MOVE_FILE, REMOVE, DELETE_FILE, CLOCK_SYNC };
+       COMPLETE, SEARCH, COPY_FILE, MOVE_FILE, REMOVE, DELETE_FILE, CLOCK_SYNC, APPS=69, NEW_APP, APP_COMPLETE };
 enum { WIDTH=68, HEIGHT=28, MAX_FILE=2048, PATH_SIZE=256 };
 typedef unsigned char byte;
 static char cwd[PATH_SIZE], path[PATH_SIZE], doc[MAX_FILE+1];
@@ -93,6 +94,12 @@ static void send(unsigned kind,unsigned size) {
     else failed("Offline or busy");
 }
 
+void fs_program_complete(const char *arg) {
+    unsigned n=0;
+    while (arg[n]) { net_data[n]=arg[n]; ++n; }
+    term_notice("Completing...");
+    send(APP_COMPLETE,n);
+}
 void fs_complete(const char *arg,int dirs) {
     if (!make_path(arg)) { term_notice("Path too long"); return; }
     unsigned n=add_path(1);
@@ -124,7 +131,19 @@ int fs_command(const char *cmd,const char *arg) {
         term_newline();
         return 1;
     }
-    if (same(cmd,"ls")) kind=LIST;
+    char source[42];
+    if (same(cmd,"src")) {
+        unsigned n=program_name(arg);
+        if (!n) { term_print("Usage: src NAME",ERROR_TEXT); term_newline(); return 1; }
+        copy(source,"/src/",5);
+        copy(source+5,arg,n);
+        copy(source+5+n,".cpp",5);
+        arg=source;
+        kind=OPEN;
+    }
+    else if (same(cmd,"apps")) kind=APPS;
+    else if (same(cmd,"new")) kind=NEW_APP;
+    else if (same(cmd,"ls")) kind=LIST;
     else if (same(cmd,"cd")) kind=CD;
     else if (same(cmd,"cat")) kind=READ;
     else if (same(cmd,"mkdir")) kind=MKDIR;
@@ -136,6 +155,16 @@ int fs_command(const char *cmd,const char *arg) {
     else if (same(cmd,"rm")) kind=REMOVE;
     else return 0;
     if (fs_busy()) term_print("Busy",ERROR_TEXT);
+    else if (kind==APPS || kind==NEW_APP) {
+        unsigned n=program_name(arg);
+        if (kind==APPS && *arg) term_print("Usage: apps",ERROR_TEXT);
+        else if (kind==NEW_APP && !n) term_print("Usage: new NAME",ERROR_TEXT);
+        else {
+            copy(net_data,arg,n);
+            if (net_file_request(kind,n)) { original=waiting=kind; return 1; }
+            term_print("Offline or busy",ERROR_TEXT);
+        }
+    }
     else if (kind==CLOCK_SYNC) {
         if (net_file_request(kind,0)) { waiting=kind; return 1; }
         term_print("Offline or busy",ERROR_TEXT);
@@ -356,7 +385,7 @@ int fs_key(unsigned event) {
     }
     if (waiting || paused) {
         if (k==ESC || ((event&CTRL) && (k|32)=='c')) {
-            if (waiting==COMMIT || waiting==DELETE_FILE || waiting==COPY_FILE || waiting==MOVE_FILE) {
+            if (waiting==COMMIT || waiting==NEW_APP || waiting==DELETE_FILE || waiting==COPY_FILE || waiting==MOVE_FILE) {
                 term_notice("Waiting for commit"); return 1;
             }
             net_file_abort();
@@ -366,7 +395,7 @@ int fs_key(unsigned event) {
             paused=0;
             term_notice("Loading...");
             fetch();
-        } else if (!editing && !paused && waiting!=COMPLETE && waiting!=REMOVE) return 0;
+        } else if (!editing && !paused && waiting!=COMPLETE && waiting!=APP_COMPLETE && waiting!=REMOVE) return 0;
     } else file_key(event);
     return 1;
 }
@@ -384,7 +413,7 @@ void fs_poll(void) {
         else failed((const char *)net_data);
         return;
     }
-    if (kind==COMPLETE) {
+    if (kind==COMPLETE || kind==APP_COMPLETE) {
         unsigned n=0;
         while (n<net_length && net_data[n]>=32 && net_data[n]<=126) ++n;
         if (n==net_length || net_data[n]!='\n') { failed("Bad completion"); return; }
@@ -403,7 +432,7 @@ void fs_poll(void) {
         term_notice("Y: delete  N: cancel");
         return;
     }
-    if (kind==COPY_FILE || kind==MOVE_FILE || kind==DELETE_FILE || kind==CLOCK_SYNC) {
+    if (kind==COPY_FILE || kind==MOVE_FILE || kind==DELETE_FILE || kind==NEW_APP || kind==CLOCK_SYNC) {
         output((const char *)net_data,0); return;
     }
     if (kind==CD || kind==MKDIR) {

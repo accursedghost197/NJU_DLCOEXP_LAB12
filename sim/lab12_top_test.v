@@ -305,6 +305,30 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
     task boot_tests;
         begin
             boot_reset(0);
+            type_text("new greet"); enter(0);
+            peer.file_rpc(70,5,22,"greet","Created /src/greet.cpp");
+            prompt_line=prompt_line+1; await_prompt;
+            expect_text(prompt_line-1,1,2,"Created /src/greet.cpp");
+            type_text("apps"); enter(0);
+            peer.file_rpc(69,0,29,0,{192'd0,"greet"});
+            prompt_line=prompt_line+1; await_prompt;
+            expect_text(prompt_line-1,1,2,"greet");
+            type_text("netboot gr");
+            fork
+                keys.kbd_sendcode('h0d);
+                peer.file_rpc(71,2,4,"gr",{"eet",8'd10});
+            join
+            repeat (9000) @(posedge dut.clk);
+            expect_text(prompt_line,3,0,"netboot greet");
+            enter(0);
+            peer.file_rpc(68,5,4,"greet",32'd905);
+            peer.app_manifest(5,65,32'd905,4);
+            peer.app_parts(5,0);
+            after_app(2,1);
+            expect_text(0,1,2,"Hello from greet");
+            expect_text(1,1,2,"Exit 0");
+            $display("PASS M9 new, apps, completion and netboot of a custom C++ main");
+            boot_reset(0);
             type_text("build demo"); enter(0);
             peer.file_rpc(64,4,4,"demo",32'd900);
             peer.app_manifest(0,65,32'd900,4);

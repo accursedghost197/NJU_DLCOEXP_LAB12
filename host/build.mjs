@@ -4,16 +4,15 @@ import { crc32 } from 'node:zlib'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { filesystem } from './files.mjs'
+import { filesystem, samples, validTarget } from './files.mjs'
 
 export const BUILD=64, CHECK=65, MANIFEST=66, CHUNK=67, BOOT=68
 const root=fileURLToPath(new URL('../',import.meta.url))
-const targets=['demo','ok','loop']
 function fail(reason) { throw Object.assign(new Error(reason),{reason}) }
 function requireThat(ok,reason='Invalid application ELF') { if (!ok) fail(reason) }
 function target(b) {
-  const name=targets.find(t=>b.equals(Buffer.from(t)))
-  requireThat(name,'Unknown target')
+  const name=b.toString('latin1')
+  requireThat(validTarget(name),'Unknown target')
   return name
 }
 
@@ -74,7 +73,7 @@ export function image(elf) {
 
 function snapshot(files,name) {
   target(Buffer.from(name))
-  const sample=fs.readFileSync(path.join(root,'apps',name+'.cpp'))
+  const sample=samples.includes(name) ? fs.readFileSync(path.join(root,'apps',name+'.cpp')) : undefined
   return files.cppSource(name,sample)
 }
 
@@ -141,6 +140,8 @@ export function builds(files,compileJob=compile) {
         next.work=work
         work.result.then(app=>{
           if (job!==next) return
+          // Bound RAM as the shared source directory grows.
+          if (images.size>=16) images.delete(images.keys().next().value)
           images.set(name,{...app,source})
           next.app=app
           next.work=null
@@ -175,7 +176,8 @@ export function builds(files,compileJob=compile) {
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   const files=filesystem()
-  for (const name of targets) {
+  const requested=process.argv.slice(2)
+  for (const name of requested.length ? requested : samples) {
     const app=await compile(files,name).result
     console.log(name,app.id,app.segments.map(s=>s.length),app.job)
   }

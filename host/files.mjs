@@ -9,6 +9,11 @@ import { fileURLToPath } from 'node:url'
 export const CD=16, LIST=17, READ=18, OPEN=19, MKDIR=20,
   BEGIN=21, DATA=22, COMMIT=23, FETCH=24, COMPLETE=25, SEARCH=26,
   COPY=27, MOVE=28, REMOVE=29, DELETE=30, CLOCK=31
+export const APPS=69, NEW_APP=70, APP_COMPLETE=71
+export const samples=['demo','ok','loop']
+export function validTarget(name) {
+  return /^[A-Za-z_][A-Za-z0-9_-]{0,30}$/.test(name) && safeName(name+'.cpp')
+}
 export const share = fileURLToPath(new URL('../../lab12-share/', import.meta.url))
 const zero = Buffer.alloc(16)
 const version = data => createHash('sha256').update(data).digest().subarray(0,16)
@@ -311,6 +316,9 @@ export function filesystem(directory = share) {
     requireThat(i>=1 && b[0]<=1 && printable(b.subarray(1)))
     const dir=resolve(b.subarray(1,i+1)), prefix=b.subarray(i+1).toString()
     const names=entries(dir,!!b[0]).filter(n=>n.startsWith(prefix))
+    return candidates(names,prefix)
+  }
+  function candidates(names,prefix) {
     requireThat(names.length,'No match')
     let common=names[0]
     for (const name of names) while (!name.startsWith(common)) common=common.slice(0,-1)
@@ -355,6 +363,27 @@ export function filesystem(directory = share) {
     }
 
     cancel()
+    if (type===NEW_APP) {
+      const name=b.toString('latin1')
+      requireThat(validTarget(name),'Invalid target')
+      requireThat(!samples.includes(name),'Built-in target')
+      const entry=resolve(Buffer.from('/src/'+name+'.cpp'),true)
+      requireThat(!entry.stat,'EXISTS')
+      const lines=['#include "io.h"','','int main() {','    print("Hello from '+name+'");','    return 0;','}','']
+      fs.writeFileSync(entry.file,lines.join('\n'),{flag:'wx',mode:0o600})
+      return Buffer.from('Created '+entry.normalized)
+    }
+    if (type===APPS || type===APP_COMPLETE) {
+      requireThat(printable(b) && (type===APPS ? b.length===0 : b.length<=31))
+      const names=new Set(samples)
+      for (const item of entries(resolve(Buffer.from('/src')))) {
+        if (item.endsWith('.cpp') && validTarget(item.slice(0,-4))) names.add(item.slice(0,-4))
+      }
+      const prefix=b.toString(), matches=[...names].filter(n=>n.startsWith(prefix)).sort()
+      if (type===APP_COMPLETE) return candidates(matches,prefix)
+      reader={data:Buffer.from(matches.join('\n')),ver:zero,token:token(),offset:0}
+      return page()
+    }
     if (type===CLOCK) return Buffer.from(new Date().toTimeString().slice(0,8))
     if (type===COMPLETE) return complete(b)
     if (type===REMOVE) {
@@ -442,10 +471,15 @@ export function filesystem(directory = share) {
   }
 
   function cppSource(name,example) {
+    requireThat(validTarget(name),'Invalid target')
     const raw=Buffer.from('/src/'+name+'.cpp')
     const entry=resolve(raw,true)
-    if (!entry.stat) fs.writeFileSync(entry.file,example,{flag:'wx',mode:0o600})
-    const fresh=resolve(raw)
+    if (!entry.stat) {
+      requireThat(example,'Source not found')
+      fs.writeFileSync(entry.file,example,{flag:'wx',mode:0o600})
+    }
+    const fresh=entry.stat ? entry : resolve(raw)
+    requireThat(path.basename(fs.realpathSync.native(fresh.file))===name+'.cpp','Check target case')
     requireThat(fresh.stat.isFile() && fresh.stat.size<=16384,'C++ LIMIT 16 KIB')
     const source=fs.readFileSync(fresh.file)
     requireThat(source.length<=16384 && text(source),'ASCII TEXT ONLY')

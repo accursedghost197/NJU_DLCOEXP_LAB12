@@ -3,6 +3,7 @@
 int fs_command(const char *cmd,const char *path);
 int fs_key(unsigned event);
 void fs_poll(void);
+void fs_program_complete(const char *arg);
 void fs_complete(const char *arg,int dirs);
 int fs_busy(void);
 const char *fs_cwd(void);
