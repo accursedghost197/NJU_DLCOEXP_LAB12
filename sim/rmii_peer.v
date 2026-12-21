@@ -132,7 +132,7 @@ module rmii_peer(
             inject(0);
         end
     endtask
-    reg [7:0] app_image[0:6143];
+    reg [7:0] app_image[0:7167];
     initial $readmemh("boot_images.mem",app_image);
     integer app_source;
     reg corrupt_image;

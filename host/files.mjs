@@ -10,7 +10,7 @@ export const CD=16, LIST=17, READ=18, OPEN=19, MKDIR=20,
   BEGIN=21, DATA=22, COMMIT=23, FETCH=24, COMPLETE=25, SEARCH=26,
   COPY=27, MOVE=28, REMOVE=29, DELETE=30, CLOCK=31
 export const APPS=69, NEW_APP=70, APP_COMPLETE=71
-export const samples=['demo','ok','loop']
+export const samples=['demo','ok','loop','panel']
 export function validTarget(name) {
   return /^[A-Za-z_][A-Za-z0-9_-]{0,30}$/.test(name) && safeName(name+'.cpp')
 }

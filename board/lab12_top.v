@@ -1,8 +1,12 @@
 `timescale 1ns/1ps
 module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
     input wire CLK100MHZ, PS2_CLK, PS2_DATA,
-    input wire [1:0] SW,
-    output wire [0:0] LED,
+    input wire [15:0] SW,
+    input wire BTNC,BTNU,BTND,BTNL,BTNR,
+    output wire [15:0] LED,
+    output wire [7:0] AN,
+    output wire [6:0] SEG,
+    output wire DP,
     output wire [3:0] VGA_R, VGA_G, VGA_B,
     output wire VGA_HS, VGA_VS,
     output wire ETH_REFCLK, ETH_RSTN, ETH_MDC, ETH_TXEN,
@@ -19,7 +23,6 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
     (* ASYNC_REG = "TRUE" *) reg [1:0] auto_pipe = 0;
     always @(posedge clk) auto_pipe<={auto_pipe[0],SW[1]};
     wire reset = reset_pipe[2];
-    assign LED[0] = !reset;
 
     wire [31:0] pc, instruction, address, write_data, read_data, ram_read, seconds;
     wire [2:0] memop;
@@ -55,8 +58,15 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
     wire running, loading, cpu_reset, app_write, code_write, load, fetch_error, fetch_fault;
     wire [15:0] text_bytes;
     wire [31:0] boot_pc, loader_read, code_read;
+    wire io_allowed;
+    wire [31:0] io_read;
+    board_io #(.MS(TIMER_HZ/1000)) panel(
+        .clk(clk),.reset(reset),.switches(SW),.buttons({BTNR,BTNL,BTND,BTNU,BTNC}),
+        .store(store),.load(load),.memop(memop),.address(address),.wdata(write_data),
+        .millis(millis),.allowed(io_allowed),.rdata(io_read),
+        .leds(LED),.an(AN),.seg(SEG),.dp(DP));
     app_loader #(.WATCHDOG(WATCHDOG)) loader(
-        .clk(clk),.reset(reset),.auto_switch(auto_pipe[1]),.store(store),.load(load),
+        .clk(clk),.reset(reset),.auto_switch(auto_pipe[1]),.io_allowed(io_allowed),.store(store),.load(load),
         .fetch_fault(fetch_fault),.address(address),.write_data(write_data),.memop(memop),
         .running(running),.loading(loading),.text_bytes(text_bytes),.cpu_reset(cpu_reset),
         .boot_pc(boot_pc),.read_data(loader_read));
@@ -81,7 +91,7 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
         .ram_read(ram_read), .write_data(write_data), .aligned(aligned), .lanes(lanes),
         .seconds(seconds), .memop(memop), .key_ready(key_ready),
         .key_data(key_data),.key_drops(key_drops),.millis(millis),.screen_read(screen_read),
-        .net_write(net_write),.net_read(net_read),.perf_read(perf_read), .ram_write(ram_write), .screen_write(screen_write),
+        .net_write(net_write),.net_read(net_read),.perf_read(perf_read),.io_read(io_read),.io_allowed(io_allowed), .ram_write(ram_write), .screen_write(screen_write),
         .first_write(first_write), .cursor_write(cursor_write), .key_pop(key_pop), .cpu_read(read_data));
     keyboard_mmio keyboard(.clk(clk), .reset(reset || running), .ps2_clk(PS2_CLK), .ps2_data(PS2_DATA),
         .pop(key_pop), .ready(key_ready), .data(key_data),.drops(key_drops));

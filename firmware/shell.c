@@ -18,6 +18,11 @@ static const struct command { const char *name,*usage; } commands[]={
     {"clear","clear                Clear display and scrollback (Ctrl+L)"},
     {"sysinfo","sysinfo              Hardware, memory, link and uptime"},
     {"theme","theme dark|amber|green"},
+    {"io","io [watch]           Inspect board, M mirror, C clear, Esc exit"},
+    {"sw","sw                   Read all switches (SW0 reset, SW1 auto)"},
+    {"btn","btn [clear]          Held and sticky keys, bits 0..4 C U D L R"},
+    {"led","led [HEX|on|off]     Read or set 16 LEDs"},
+    {"seg","seg [HEX [DP]|off]   Eight hex digits, optional dot mask"},
     {"top","top                  Space pause, R reset, T test, Esc exit"},
     {"bench","bench [fib|sort|matrix|crc|copy|pipe]    Run CPU tests"},
     {"net","net status|stats|connect|probe|echo [TEXT]|test [1..1000]|cancel"},
@@ -73,6 +78,7 @@ static void help(const char *arg) {
         "  history    Recall with Up     clear           Clear screen",
         "  theme      dark amber green   sysinfo         Board status",
         "PERF        top    bench [fib|sort|matrix|crc|copy|pipe]",
+        "BOARD       io [watch]    sw    btn [clear]    led HEX    seg HEX",
         "NETWORK     net status | stats | connect | probe | cancel",
         "  net echo TEXT    net test [N]    ping host",
         "FILES       pwd    ls    cd    mkdir    cat    edit",
@@ -161,7 +167,9 @@ void shell_tab(void) {
     static const char *const net[]={"status","stats","connect","probe","echo","test","cancel"};
     static const char *const themes[]={"dark","green","amber"};
     static const char *const kernels[]={"fib","sort","matrix","crc","copy","pipe"};
-    static const char *const apps[]={"demo","ok","loop"};
+    static const char *const apps[]={"demo","ok","loop","panel"};
+    static const char *const watch[]={"watch"}, *const leds[]={"on","off"};
+    static const char *const clear[]={"clear"};
     if (edit.pos!=edit.len || edit.anchor!=edit.pos) { term_notice("Tab at end of line"); return; }
     unsigned start=0;
     while (edit.text[start]==' ') ++start;
@@ -173,6 +181,10 @@ void shell_tab(void) {
     cmd[end-start]=0;
     while (edit.text[end]==' ') ++end;
     if (eq(cmd,"help")) complete(end,0,COUNT(commands));
+    else if (eq(cmd,"io")) complete(end,watch,1);
+    else if (eq(cmd,"btn")) complete(end,clear,1);
+    else if (eq(cmd,"led")) complete(end,leds,2);
+    else if (eq(cmd,"seg")) complete(end,leds+1,1);
     else if (eq(cmd,"net")) complete(end,net,COUNT(net));
     else if (eq(cmd,"bench")) complete(end,kernels,COUNT(kernels));
     else if (eq(cmd,"theme")) complete(end,themes,COUNT(themes));

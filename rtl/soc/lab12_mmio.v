@@ -1,7 +1,8 @@
 `timescale 1ns/1ps
 module lab12_mmio(
     input wire clk, reset, store, running, loading,
-    input wire [31:0] loader_read, code_read,
+    input wire [31:0] loader_read, code_read, io_read,
+    input wire io_allowed,
     output wire app_write, code_write,
     input wire [31:0] address, write_data, ram_read, seconds,
     input wire [2:0] memop,
@@ -46,7 +47,8 @@ module lab12_mmio(
         selected_net <= !running && address[31:16]==16'h0050;
         selected_loader <= !running && address[31:16]==16'h0060;
         selected_code <= code_select;
-        if (running) peripheral_data<=0;
+        if (io_allowed) peripheral_data<=io_read;
+        else if (running) peripheral_data<=0;
         else case (address)
             32'h00300000: peripheral_data <= {31'b0, key_ready};
             32'h00300004: peripheral_data <= {16'b0, key_data};

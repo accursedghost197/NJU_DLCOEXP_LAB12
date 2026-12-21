@@ -2,7 +2,7 @@
 // Only the resident ROM may arm an image. Application exit resets the CPU,
 // not the PHY, video timing, saved reason or captured output.
 module app_loader #(parameter integer WATCHDOG=125000000)(
-    input wire clk, reset, auto_switch, store, load, fetch_fault,
+    input wire clk, reset, auto_switch, store, load, fetch_fault, io_allowed,
     input wire [31:0] address, write_data,
     input wire [2:0] memop,
     output reg running, loading,
@@ -30,7 +30,7 @@ module app_loader #(parameter integer WATCHDOG=125000000)(
     wire in_data=address[31:15]==(32'h110000>>15);
     wire unaligned=(memop[1:0]==2 && |address[1:0]) ||
                    (memop[1:0]==1 && address[0]);
-    wire violation=(load || store) && !(in_data && !unaligned) && !put_char && !exit_app;
+    wire violation=(load || store) && !(in_data && !unaligned) && !put_char && !exit_app && !io_allowed;
     assign read_data=reading_output ? {24'd0,captured}:control;
 
     always @(posedge clk) begin

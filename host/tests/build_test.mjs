@@ -98,6 +98,10 @@ try {
   await rpc(MANIFEST,'greet',/Build first/)
   console.log('PASS M9 new, list, complete, real custom build, RV32I arithmetic, refresh and removal')
   await rpc(MANIFEST,'demo',/Build first/)
+  const panel=await check(await rpc(BOOT,'panel'))
+  assert.deepEqual(await download(panel),Buffer.from(reference[13].replaceAll(' ',''),'hex'))
+  fs.unlinkSync(path.join(src,'panel.cpp'))
+  console.log('PASS M10 panel SDK binary matches the image executed by XSim')
   const ticket=await rpc(BUILD,'demo')
   assert.deepEqual(await rpc(BUILD,'demo',null,seq),ticket)
   await rpc(STATUS)
@@ -158,7 +162,7 @@ try {
 } finally {
   socket?.close()
   client.close()
-  for (const name of ['greet.cpp','demo.cpp']) {
+  for (const name of ['greet.cpp','demo.cpp','panel.cpp']) {
     const p=path.join(src,name)
     if (fs.existsSync(p)) fs.unlinkSync(p)
   }

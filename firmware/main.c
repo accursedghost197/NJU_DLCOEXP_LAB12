@@ -1,6 +1,7 @@
 #include "ask.h"
 #include "shell.h"
 #include "perf.h"
+#include "devices.h"
 #include "boot.h"
 #include "editor.h"
 #include "fs.h"
@@ -49,7 +50,7 @@ static void execute(char *line) {
     while (*arg && *arg != ' ') ++arg;
     if (*arg) *arg++ = 0;
     arg = skip_spaces(arg);
-    if (shell_command(cmd,arg)) return;
+    if (devices_command(cmd,arg) || shell_command(cmd,arg)) return;
     if (equal(cmd, "keys")) {
         term_print("Arrows Home End Delete  Shift: select  Ctrl+Left/Right: word", RESULT);
         term_newline();
@@ -82,7 +83,7 @@ static void execute(char *line) {
 }
 
 static void handle(unsigned event) {
-    if (perf_key(event) || boot_key(event) || media_key(event) || fs_key(event) || term_navigate(event) || ask_key(event)) return;
+    if (devices_key(event) || perf_key(event) || boot_key(event) || media_key(event) || fs_key(event) || term_navigate(event) || ask_key(event)) return;
     if ((event&255)=='\t') { shell_tab(); return; }
     if ((event&CTRL) && ((event&255)|32)=='l') { term_clear(); term_prompt(); return; }
     unsigned old = edit.len;
@@ -95,7 +96,7 @@ static void handle(unsigned event) {
         term_finish(1);
         editor_commit();
         execute(cmd);
-        if (!perf_active()) term_prompt();
+        if (!perf_active() && !devices_active()) term_prompt();
         break;
     }
     case INTERRUPT:
@@ -124,7 +125,8 @@ int main(void) {
         ask_poll();
         boot_poll();
         perf_poll();
-        if (!perf_active() && !term_paused() && net_ready()) {
+        devices_poll();
+        if (!perf_active() && !devices_active() && !term_paused() && net_ready()) {
             term_finish(0);
             net_print();
             term_newline();

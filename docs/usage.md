@@ -21,6 +21,10 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 | `bench` | 运行全部基准，检查七行 PASS。可单测 `fib`、`sort`、`matrix`、`crc`、`copy`、`pipe`，如 `bench sort` |
 | `bench pipe` | load-use 与 scheduled 各执行 106 条指令，停顿 32 → 0，节省 32 个周期 |
 | `top` | [性能面板](m8.md) 每 500 ms 更新。空格冻结或恢复，R 重设采样基准，Esc 退出并恢复屏幕 |
+| `io`、`sw`、`btn`、`btn clear` | [外设总览](m10.md)、开关值、按键当前值与历史、清历史。中心、上、下、左、右对应 01、02、04、08、10 |
+| `led [HEX]`、`led on`、`led off` | 省略参数读取。试 `led 5a5a`、全亮、全灭 |
+| `seg [HEX [DP]]`、`seg off` | 省略参数读取。试 `seg deadbeef 81`，最左和最右小数点亮，再关闭显示 |
+| `io watch` | 按 M 切换镜像，拨 SW2–SW15 并按开发板按键。键盘 C 清除记录，Esc 返回。SW0 和 SW1 保持 0 |
 | `xyz` | `Unknown Command` |
 | `bars` | 白框、八条色带和四色角标。Esc 或 Ctrl+C 返回 |
 
@@ -48,7 +52,7 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 | --- | --- |
 | `node --version` | 需 Node.js 22.2 或更高版本 |
 | `node host/make_media.mjs` | 可选。用 FFmpeg 补齐测试 PNG、GIF、MP4，跳过已有文件 |
-| `node host/build.mjs` | 可选。用 WSL Ubuntu 和 RV32I 工具链试编译三个目标，补齐缺失的示例源码 |
+| `node host/build.mjs` | 可选。用 WSL Ubuntu 和 RV32I 工具链试编译四个内置目标，补齐缺失的示例源码 |
 | `node host/codex.mjs --check` | 可选。检查 CLI 与登录，预期 `Exec OK` 和 `Login OK` |
 | `node host/lab12d.mjs` | 启动并保持窗口。检查 `lab12d listening`、UDP 4012 控制和 4013 媒体端口 |
 
@@ -110,7 +114,7 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 
 ## 6 C++ 下载与拔线运行
 
-支持内置 `demo`、`ok`、`loop` 和[自定义程序](m9.md)。目标写名称，省略 `/src/` 和 `.cpp`。下表预期输出对应原版示例。
+支持内置 `demo`、`ok`、`loop`、`panel` 和[自定义程序](m9.md)。目标写名称，省略 `/src/` 和 `.cpp`。下表预期输出对应原版示例。
 
 | 板端命令 | 操作与预期 |
 | --- | --- |
@@ -120,6 +124,7 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 | `load NAME` | `load demo` 下载，看到 `Loaded, CRC OK` 且镜像号一致后拔网线 |
 | `run NAME` | `run demo` 离线显示 `fib(12) = 144`、`Exit 0`，再用 `hello` 验证已返回终端 |
 | `netboot NAME` | 接线并重新握手。自动检查源码，有变更或无缓存时重新编译，随后下载执行。`netboot ok` 得 `OK` 和 `Exit 7`，`netboot loop` 约 5 秒后显示 `App watchdog` |
+| `netboot panel` | 4 秒内切换 SW2–SW15，LED 跟随拨码，数码管显示按下记录、当前按键和开关值。中心键提前退出，核对 `Panel done` 和 `Exit 0` |
 | SW1 置 1，SW0 置 1 再回 0 | 自动尝试一次 `netboot demo`。无服务时应超时返回，`hello` 仍可用。结束后将 SW1 拨回 0 |
 
 **验收自动重编译**　把 `/src/demo.cpp` 中的 `input = 12` 改为 `input = 10` 并保存，直接 `netboot demo` 应得到 `fib(10) = 55`，测完恢复原值。手动 `load` 只下载已构建版本。构建或下载时 Esc / Ctrl+C 取消。应用返回后终端重新初始化，草稿、历史、剪贴板与会话清空，当前目录回到根目录。
@@ -133,6 +138,7 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 | 实板记录 | 填写结果 |
 | --- | --- |
 | 离线与文件 | □ 输入与回滚　□ 复制 `144`　□ 双端文件一致 |
+| 外设与编程 | □ 拨码与 LED 一致　□ 八位显示和小数点　□ 五键记录　□ `new greet` 和 `netboot greet`　□ `netboot panel` |
 | CPU 性能 | □ `bench` 七行 PASS　停顿 ____ → ____　节省 ____ 周期　□ `top` 退出恢复 |
 | 网络与媒体 | OK ____ / 1000　重试 ____　平均 ____ ms　60 秒 ____ 帧 |
 | Agent 与 C++ | □ N 放弃、Y 写入　□ 取消后 No answer　□ 源码自动重编译　□ 拔线运行　□ 看门狗恢复　□ 自动引导 |

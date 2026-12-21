@@ -1,10 +1,15 @@
 `timescale 1ns/1ps
 module lab12_top_test #(parameter BOOT_ONLY=0);
     reg clk100 = 0;
-    reg [1:0] sw = 1;
+    reg [15:0] sw = 1;
+    reg [4:0] buttons=0;
+    wire [15:0] led;
+    wire [7:0] an;
+    wire [6:0] seg;
+    wire dp;
     always #5 clk100 = ~clk100;
     tri1 mdio;
-    wire ps2_clk, ps2_data, led, hs, vs;
+    wire ps2_clk, ps2_data, hs, vs;
     wire [3:0] r, g, b;
     localparam SECOND_TICKS = 200000;
     ps2_keyboard_model #(.kbd_clk_period(2000)) keys(ps2_clk, ps2_data);
@@ -15,7 +20,8 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         .ETH_MDIO(mdio),.ETH_CRSDV(crs),.ETH_RXERR(1'b0),.ETH_RXD(rxd),
         .ETH_REFCLK(refclk),.ETH_MDC(mdc),.ETH_RSTN(rst_n),.ETH_TXEN(txen),.ETH_TXD(txd),
         .CLK100MHZ(clk100), .SW(sw), .PS2_CLK(ps2_clk), .PS2_DATA(ps2_data),
-        .LED(led), .VGA_R(r), .VGA_G(g), .VGA_B(b), .VGA_HS(hs), .VGA_VS(vs));
+        .LED(led),.AN(an),.SEG(seg),.DP(dp),
+        .BTNC(buttons[0]),.BTNU(buttons[1]),.BTND(buttons[2]),.BTNL(buttons[3]),.BTNR(buttons[4]), .VGA_R(r), .VGA_G(g), .VGA_B(b), .VGA_HS(hs), .VGA_VS(vs));
 
     // Keep simulated network timeouts longer than a 16-packet RMII burst.
     defparam dut.timer.MS=BOOT_ONLY ? 200 : 5000;
@@ -254,6 +260,66 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         end
     endtask
 
+    task device_tests;
+        reg [7:0] seen;
+        integer k;
+        begin
+            if (led!==1 || an!==255) $fatal(1,"bad board reset");
+            sw=16'ha5a4;
+            command("sw","SW ",1); expect_text(prompt_line-1,4,2,"A5A4");
+            command("led 5a5a","LED ",1);
+            if (led!==16'h5a5a) $fatal(1,"LED pins");
+            command("led fffff","Usage: led",3);
+            if (led!==16'h5a5a) $fatal(1,"LED overflow");
+            command("seg deadbeef 81","SEG ",1);
+            seen=0;
+            repeat(2000) begin
+                @(negedge dut.clk);
+                if (an!=255) begin
+                    for (k=0;k<8;k=k+1) if (!an[k]) begin
+                        seen[k]=1;
+                        if (an!==~(8'b1<<k) || dp!==(k!=0 && k!=7))
+                            $fatal(1,"multiplex or decimal point");
+                        case(k)
+                            0: if (seg!==7'h0e) $fatal(1,"F");
+                            1,2,6: if (seg!==7'h06) $fatal(1,"E");
+                            3: if (seg!==7'h03) $fatal(1,"B");
+                            4,7: if (seg!==7'h21) $fatal(1,"D");
+                            5: if (seg!==7'h08) $fatal(1,"A");
+                        endcase
+                    end
+                end
+            end
+            if (seen!==255) $fatal(1,"missing digits");
+            command("seg off","SEG ",1);
+            if (an!==255) $fatal(1,"display off");
+            buttons=31; repeat(350) @(posedge dut.clk);
+            buttons=0; repeat(1500) @(posedge dut.clk);
+            if (dut.panel.pressed!==0) $fatal(1,"button bounce");
+            buttons=10; repeat(1500) @(posedge dut.clk);
+            buttons=0; repeat(1500) @(posedge dut.clk);
+            command("btn","BTN ",1);
+            expect_text(prompt_line-1,5,2,"00"); expect_text(prompt_line-1,13,2,"0A");
+            command("btn clear","BTN ",1);
+            if (dut.panel.pressed!==0) $fatal(1,"clear button hit");
+            type_text("io watch"); keys.kbd_sendcode('h5a);
+            wait(dut.screen.cursor===16'hc000);
+            buttons=18; type_text("m");
+            repeat(30000) @(posedge dut.clk);
+            if (led!==sw || dut.panel.digits!==32'h1212a5a4 || dut.panel.mask!==255)
+                $fatal(1,"mirror held keys and switches");
+            expect_text(23,3,1,"MIRROR ON");
+            capture_frame("io_rgb.hex");
+            buttons=0; sw=0; repeat(20000) @(posedge dut.clk);
+            if (led!==0 || dut.panel.digits!==32'h12000000) $fatal(1,"sticky keys");
+            type_text("c"); repeat(12000) @(posedge dut.clk);
+            if (dut.panel.digits!==0) $fatal(1,"clear hits in watch");
+            keys.kbd_sendcode('h76); prompt_line=prompt_line+1; await_prompt;
+            expect_text(prompt_line-1,3,0,"io watch");
+            $display("PASS M10 switch and LED pins, all eight digits, dots, debounce, hits and watch");
+        end
+    endtask
+
     task boot_reset;
         input auto_en;
         begin
@@ -304,6 +370,19 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
     end
     task boot_tests;
         begin
+            boot_reset(0);
+            sw=16'h6a54; buttons=17;
+            type_text("netboot panel"); enter(0);
+            peer.file_rpc(68,5,4,"panel",32'd906);
+            peer.app_manifest(6,65,32'd906,4);
+            peer.app_parts(6,0);
+            after_app(2,1);
+            expect_text(0,1,2,"Panel done");
+            expect_text(1,1,2,"Exit 0");
+            if (led!==16'h6a54 || dut.panel.digits!==32'h00116a54 ||
+                dut.panel.mask!==16'h28ff) $fatal(1,"application I/O result");
+            buttons=0;
+            $display("PASS M10 C++ SDK and retained board outputs after return");
             boot_reset(0);
             type_text("new greet"); enter(0);
             peer.file_rpc(70,5,22,"greet","Created /src/greet.cpp");
@@ -426,10 +505,10 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         expect_text(0,3,0,"hello"); expect_text(1,1,2,"Hello World!");
         test_time;
         command("fib 10","55",2);
-        type_text("help"); enter(16);
-        expect_text((prompt_line-16)%127,1,1,"TERMINAL    Tab complete");
-        expect_text((prompt_line-15)%127,1,0,"  hello      Greet");
-        expect_text((prompt_line-14)%127,1,0,"  fib N      Fibonacci");
+        type_text("help"); enter(17);
+        expect_text((prompt_line-17)%127,1,1,"TERMINAL    Tab complete");
+        expect_text((prompt_line-16)%127,1,0,"  hello      Greet");
+        expect_text((prompt_line-15)%127,1,0,"  fib N      Fibonacci");
         capture_frame("terminal_rgb.hex");
         command("help extra","Usage: help",3);
         command("help calc","calc EXPR",2);
@@ -447,6 +526,7 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         if (dut.screen.theme!==1) $fatal(1,"theme register");
         command("theme dark","Theme dark",2);
         $display("PASS M7 calculator, help, Tab, palette");
+        device_tests;
         performance_tests;
         $display("PASS keyboard editing, hello, time, fib 10, VGA frame and glyph");
         test_time;
@@ -745,6 +825,6 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         $display("PASS lab12_top_test: timer, boundary arguments, unknown command, wrap, scroll and warm reset");
         $finish;
     end
-    initial #650000000 $fatal(1,"timeout pc=%h cursor=%h line=%0d first=%0d",
+    initial #750000000 $fatal(1,"timeout pc=%h cursor=%h line=%0d first=%0d",
                              dut.pc, dut.screen.cursor, prompt_line, dut.screen.first_row);
 endmodule
