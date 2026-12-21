@@ -70,6 +70,11 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
         .fetch_fault(fetch_fault),.address(address),.write_data(write_data),.memop(memop),
         .running(running),.loading(loading),.text_bytes(text_bytes),.cpu_reset(cpu_reset),
         .boot_pc(boot_pc),.read_data(loader_read));
+    wire [255:0] trace_sample;
+    wire [31:0] trace_read;
+    pipeline_trace history(.clk(clk),.reset(reset),.cpu_reset(cpu_reset),.running(running),
+        .sample(trace_sample),.address(address),.wdata(write_data),
+        .write(store && memop==2),.read_data(trace_read));
     wire [6:0] perf_events;
     wire [31:0] perf_read;
     perf_mmio counters(.clk(clk),.reset(reset),.enable(!cpu_reset),
@@ -80,7 +85,7 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
         .clock(clk), .reset(cpu_reset), .boot_pc(boot_pc), .imem_fault(fetch_error),
         .fetch_fault(fetch_fault),.dmemre(load), .imemaddr(pc), .imemdataout(instruction), .imemclk(),
         .dmemaddr(address), .dmemdataout(read_data), .dmemdatain(write_data),
-        .dmemrdclk(), .dmemwrclk(), .dmemop(memop), .dmemwe(store), .dbgdata(), .perf_events(perf_events));
+        .dmemrdclk(), .dmemwrclk(), .dmemop(memop), .dmemwe(store), .dbgdata(), .perf_events(perf_events),.trace_sample(trace_sample));
     // The pipeline advances on the falling edge. Both RAM and MMIO sample on the rising edge.
     lab12_memory memory(.clk(clk), .running(running), .app_write(app_write),
         .code_write(code_write), .code_read(code_read), .text_bytes(text_bytes),
@@ -91,7 +96,7 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
         .ram_read(ram_read), .write_data(write_data), .aligned(aligned), .lanes(lanes),
         .seconds(seconds), .memop(memop), .key_ready(key_ready),
         .key_data(key_data),.key_drops(key_drops),.millis(millis),.screen_read(screen_read),
-        .net_write(net_write),.net_read(net_read),.perf_read(perf_read),.io_read(io_read),.io_allowed(io_allowed), .ram_write(ram_write), .screen_write(screen_write),
+        .net_write(net_write),.net_read(net_read),.perf_read(perf_read),.trace_read(trace_read),.io_read(io_read),.io_allowed(io_allowed), .ram_write(ram_write), .screen_write(screen_write),
         .first_write(first_write), .cursor_write(cursor_write), .key_pop(key_pop), .cpu_read(read_data));
     keyboard_mmio keyboard(.clk(clk), .reset(reset || running), .ps2_clk(PS2_CLK), .ps2_data(PS2_DATA),
         .pop(key_pop), .ready(key_ready), .data(key_data),.drops(key_drops));

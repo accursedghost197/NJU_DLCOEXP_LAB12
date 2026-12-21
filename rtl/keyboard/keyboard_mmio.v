@@ -5,14 +5,14 @@ module keyboard_mmio(
     output wire [15:0] data,
     output reg [31:0] drops
 );
-    reg [15:0] chars [0:31];
-    reg [5:0] head, tail;
+    reg [15:0] chars [0:63];
+    reg [6:0] head, tail;
     wire [7:0] scan;
     wire [15:0] key;
     wire scan_ready, frame_error;
     assign ready = head != tail;
-    assign data = chars[head[4:0]];
-    wire full = (head[4:0] == tail[4:0]) && (head[5] != tail[5]);
+    assign data = chars[head[5:0]];
+    wire full = (head[5:0] == tail[5:0]) && (head[6] != tail[6]);
     // Always consume breaks, even when the event FIFO is full.
     wire consume = scan_ready;
 
@@ -31,7 +31,7 @@ module keyboard_mmio(
             if (pop && ready) head <= head + 1'b1;
             if (key[7:0] != 0 && full && !pop) drops <= drops + 1;
             else if (key[7:0] != 0) begin
-                chars[tail[4:0]] <= key;
+                chars[tail[5:0]] <= key;
                 tail <= tail + 1'b1;
             end
         end

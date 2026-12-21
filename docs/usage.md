@@ -18,6 +18,8 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 | `sysinfo`、`theme dark\|amber\|green` | 显示系统和链路信息，切换默认、琥珀、绿色主题 |
 | `hello`、`time` | `Hello World!`、复位后的运行秒数 |
 | `fib N` | N 取 0–47。`fib 12` 得 `144`，`fib 48` 给出用法 |
+| `trace demo`、`trace` | 离线演示或回看最近一次应用。方向键单周期，PgUp / PgDn 翻页，Home / End 首尾，N / P 定位停顿或冲刷，空格播放或暂停，Esc / Ctrl+C 返回 |
+| `trace first`、`trace last`、`trace clear` | 选择以后应用开头或结尾的 256 个周期，默认结尾。clear 清除记录。[操作示例](m12.md) |
 | `bench` | 运行全部基准，检查七行 PASS。可单测 `fib`、`sort`、`matrix`、`crc`、`copy`、`pipe`，如 `bench sort` |
 | `bench pipe` | load-use 与 scheduled 各执行 106 条指令，停顿 32 → 0，节省 32 个周期 |
 | `top` | [性能面板](m8.md) 每 500 ms 更新。空格冻结或恢复，R 重设采样基准，Esc 退出并恢复屏幕 |
@@ -139,6 +141,7 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 | --- | --- |
 | 离线与文件 | □ 输入与回滚　□ 复制 `144`　□ 双端文件一致 |
 | 外设与编程 | □ 拨码与 LED 一致　□ 八位显示和小数点　□ 五键记录　□ `new greet` 和 `netboot greet`　□ `netboot panel` |
+| 流水线 | □ `trace demo` 显示 STALL　□ 右键观察 WB 转发　□ N 定位 FLUSH　□ `netboot loop` 后 `trace` 可回看 |
 | CPU 性能 | □ `bench` 七行 PASS　停顿 ____ → ____　节省 ____ 周期　□ `top` 退出恢复 |
 | 网络与媒体 | OK ____ / 1000　重试 ____　平均 ____ ms　60 秒 ____ 帧 |
 | Agent 与 C++ | □ N 放弃、Y 写入　□ 取消后 No answer　□ 源码自动重编译　□ 拔线运行　□ 看门狗恢复　□ 自动引导 |

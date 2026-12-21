@@ -19,7 +19,8 @@ module rv32ip #(
     output [2:0]  dmemop,
     output        dmemwe,
     output [31:0] dbgdata,
-    output [6:0] perf_events);
+    output [6:0] perf_events,
+    output [255:0] trace_sample);
 
     reg [31:0] pc;
     assign imemaddr = pc;
@@ -122,6 +123,37 @@ module rv32ip #(
         accepted && (mem_match_a || mem_match_b || wb_match_a || wb_match_b),
         accepted && redirect, accepted && branch_taken,
         accepted && |ex_branch, load_stall, wb_valid
+    };
+    // Sideband state only. These registers never drive pipeline control.
+    // Each slot is valid:PC[16:2] for the resident and application banks.
+    reg [31:0] trace_insn;
+    reg [14:0] mem_pc, wb_pc;
+    always @(negedge clock) begin
+        if (!load_stall) trace_insn <= instr;
+        mem_pc <= ex_pc[16:2];
+        wb_pc <= mem_pc;
+    end
+    wire ex_valid = ex_reg_write || ex_store || |ex_branch;
+    wire id_valid = id_reg_write || id_store || |id_branch;
+    wire [15:0] trace_flags = {
+        accepted && ex_jump, accepted && branch_taken,
+        wb_reg_write ? wb_rd : 5'd0, wb_reg_write && wb_rd!=0,
+        mem_store, mem_load,
+        accepted && wb_match_b && !mem_match_b, accepted && mem_match_b,
+        accepted && wb_match_a && !mem_match_a, accepted && mem_match_a,
+        accepted && redirect, load_stall
+    };
+    assign trace_sample = {
+        accepted ? ex_result : 32'd0,
+        mem_store ? mem_store_data : 32'd0,
+        (mem_load || mem_store) ? mem_result : 32'd0,
+        wb_reg_write ? wb_value : 32'd0,
+        ex_valid ? trace_insn : 32'd0,
+        trace_flags, wb_valid ? {1'b1,wb_pc} : 16'd0,
+        mem_valid ? {1'b1,mem_pc} : 16'd0,
+        ex_valid ? {1'b1,ex_pc[16:2]} : 16'd0,
+        id_valid ? {1'b1,id_pc[16:2]} : 16'd0,
+        !(|pc[31:17] || |pc[1:0]),pc[16:2]
     };
     // Speculative fetch beyond a taken branch is discarded, not a fault.
     assign fetch_fault = id_fault && !redirect && !load_stall && !reset;

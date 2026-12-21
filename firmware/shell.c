@@ -5,6 +5,7 @@
 #include "net.h"
 #include "ask.h"
 #include "perf.h"
+#include "trace.h"
 #include "boot.h"
 
 static const struct command { const char *name,*usage; } commands[]={
@@ -23,6 +24,7 @@ static const struct command { const char *name,*usage; } commands[]={
     {"btn","btn [clear]          Held and sticky keys, bits 0..4 C U D L R"},
     {"led","led [HEX|on|off]     Read or set 16 LEDs"},
     {"seg","seg [HEX [DP]|off]   Eight hex digits, optional dot mask"},
+    {"trace","trace [demo|first|last|clear]  Replay pipeline cycles"},
     {"top","top                  Space pause, R reset, T test, Esc exit"},
     {"bench","bench [fib|sort|matrix|crc|copy|pipe]    Run CPU tests"},
     {"net","net status|stats|connect|probe|echo [TEXT]|test [1..1000]|cancel"},
@@ -78,6 +80,7 @@ static void help(const char *arg) {
         "  history    Recall with Up     clear           Clear screen",
         "  theme      dark amber green   sysinfo         Board status",
         "PERF        top    bench [fib|sort|matrix|crc|copy|pipe]",
+        "  trace [demo|first|last|clear]     Replay pipeline cycles",
         "BOARD       io [watch]    sw    btn [clear]    led HEX    seg HEX",
         "NETWORK     net status | stats | connect | probe | cancel",
         "  net echo TEXT    net test [N]    ping host",
@@ -103,6 +106,7 @@ static void system_info(void) {
 }
 int shell_command(const char *cmd,const char *arg) {
     if (eq(cmd,"help")) help(arg);
+    else if (eq(cmd,"trace")) trace_command(arg);
     else if (eq(cmd,"calc")) {
         int32_t value;
         const char *error=calculate(arg,&value);
@@ -168,6 +172,7 @@ void shell_tab(void) {
     static const char *const themes[]={"dark","green","amber"};
     static const char *const kernels[]={"fib","sort","matrix","crc","copy","pipe"};
     static const char *const apps[]={"demo","ok","loop","panel"};
+    static const char *const traces[]={"demo","first","last","clear"};
     static const char *const watch[]={"watch"}, *const leds[]={"on","off"};
     static const char *const clear[]={"clear"};
     if (edit.pos!=edit.len || edit.anchor!=edit.pos) { term_notice("Tab at end of line"); return; }
@@ -181,6 +186,7 @@ void shell_tab(void) {
     cmd[end-start]=0;
     while (edit.text[end]==' ') ++end;
     if (eq(cmd,"help")) complete(end,0,COUNT(commands));
+    else if (eq(cmd,"trace")) complete(end,traces,COUNT(traces));
     else if (eq(cmd,"io")) complete(end,watch,1);
     else if (eq(cmd,"btn")) complete(end,clear,1);
     else if (eq(cmd,"led")) complete(end,leds,2);

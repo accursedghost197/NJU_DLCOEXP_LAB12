@@ -204,6 +204,50 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         end
     endtask
 
+    task trace_tests;
+        integer j,stalls,flushes,fwds;
+        reg [255:0] t;
+        begin
+            command("trace","No trace",3);
+            type_text("trace demo"); keys.kbd_sendcode('h5a);
+            wait(dut.screen.cursor===16'hc000);
+            expect_text(0,2,1,"ROM DEMO");
+            expect_text(20,36,3,"Load-use");
+            stalls=0; flushes=0; fwds=0;
+            for (j=0;j<dut.history.count;j=j+1) begin
+                t=dut.history.samples[j];
+                if (t[80]) begin
+                    stalls=stalls+1;
+                    if (t[102:96]!==7'h33 || !t[86] || t[47:32]!==dut.history.samples[j+1][47:32] ||
+                        dut.history.samples[j+1][63]!==0 || dut.history.samples[j+1][83]!==1)
+                        $fatal(1,"load interlock or WB bypass trace");
+                end
+                if (t[81]) begin
+                    flushes=flushes+1;
+                    if (dut.history.samples[j+1][47]!==0 || dut.history.samples[j+1][31]!==0)
+                        $fatal(1,"redirect bubbles");
+                end
+                if (|t[85:82]) fwds=fwds+1;
+            end
+            if (stalls!=1 || !flushes || fwds<3) $fatal(1,"trace events %d %d %d",stalls,flushes,fwds);
+            capture_frame("trace_rgb.hex");
+            type_text("n"); repeat (100000) @(posedge dut.clk);
+            expect_text(20,36,3,"Taken");
+            type_text("p"); repeat (100000) @(posedge dut.clk);
+            expect_text(20,36,3,"Load-use");
+            page_key(8'h74); repeat (100000) @(posedge dut.clk);
+            expect_text(20,17,2,"WB");
+            type_text(" "); repeat (100000) @(posedge dut.clk);
+            expect_text(0,60,9," PLAY ");
+            keys.kbd_sendcode('h76); prompt_line=prompt_line+1; await_prompt;
+            expect_text(prompt_line-1,3,0,"trace demo");
+            command("trace clear","Trace cleared",2);
+            command("trace first","App trace: first",2);
+            command("trace last","App trace: last",2);
+            $display("PASS M12 load interlock, bypass, redirect, navigation, replay and restore");
+        end
+    endtask
+
     task performance_tests;
         integer row, col, baseline;
         reg [15:0] ch;
@@ -456,6 +500,15 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
             peer.app_parts(2,0);
             after_app(1,2);
             expect_text(0,1,3,"App watchdog");
+            if (dut.history.count!==256 || !dut.history.app || dut.history.cycles<7900 ||
+                dut.history.head!==dut.history.cycles[7:0]) $fatal(1,"app trace wrap");
+            type_text("trace"); keys.kbd_sendcode('h5a);
+            wait(dut.screen.cursor===16'hc000);
+            expect_text(0,2,1,"APP LAST");
+            page_key(8'h69); repeat(120000) @(posedge dut.clk);
+            expect_text(0,28,2,"256");
+            keys.kbd_sendcode('h76); prompt_line=prompt_line+1; await_prompt;
+            $display("PASS M12 retained 256-cycle tail after watchdog");
             boot_reset(1);
             start_boot(3);
             after_app(1,3);
@@ -505,10 +558,10 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         expect_text(0,3,0,"hello"); expect_text(1,1,2,"Hello World!");
         test_time;
         command("fib 10","55",2);
-        type_text("help"); enter(17);
-        expect_text((prompt_line-17)%127,1,1,"TERMINAL    Tab complete");
-        expect_text((prompt_line-16)%127,1,0,"  hello      Greet");
-        expect_text((prompt_line-15)%127,1,0,"  fib N      Fibonacci");
+        type_text("help"); enter(18);
+        expect_text((prompt_line-18)%127,1,1,"TERMINAL    Tab complete");
+        expect_text((prompt_line-17)%127,1,0,"  hello      Greet");
+        expect_text((prompt_line-16)%127,1,0,"  fib N      Fibonacci");
         capture_frame("terminal_rgb.hex");
         command("help extra","Usage: help",3);
         command("help calc","calc EXPR",2);
@@ -526,6 +579,7 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         if (dut.screen.theme!==1) $fatal(1,"theme register");
         command("theme dark","Theme dark",2);
         $display("PASS M7 calculator, help, Tab, palette");
+        trace_tests;
         device_tests;
         performance_tests;
         $display("PASS keyboard editing, hello, time, fib 10, VGA frame and glyph");
@@ -557,6 +611,7 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         for (i=0;i<130;i=i+1) keys.kbd_sendcode(scan("x"));
         wait(!dut.keyboard.scan_ready && !dut.key_ready);
         repeat (3000) @(posedge dut.clk);
+        if (dut.key_drops!==0) $fatal(1,"dropped keyboard events: %d",dut.key_drops);
         if (dut.screen.cursor !== (16'h8000 + ((prompt_line+1)%127)*128 + 62))
             $fatal(1,"command buffer boundary: cursor=%h line=%0d",dut.screen.cursor,prompt_line);
         expect_text((prompt_line+1)%127,61,0,"x ");
@@ -825,6 +880,6 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         $display("PASS lab12_top_test: timer, boundary arguments, unknown command, wrap, scroll and warm reset");
         $finish;
     end
-    initial #750000000 $fatal(1,"timeout pc=%h cursor=%h line=%0d first=%0d",
+    initial #850000000 $fatal(1,"timeout pc=%h cursor=%h line=%0d first=%0d",
                              dut.pc, dut.screen.cursor, prompt_line, dut.screen.first_row);
 endmodule
