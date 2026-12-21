@@ -42,6 +42,7 @@ static void stop(const char *why) {
     term_notice(why);
 }
 
+int media_active(void) { return mode!=OFF; }
 int media_command(const char *cmd,const char *arg) {
     unsigned fps;
     if (same(cmd,"bars")) {

@@ -54,6 +54,7 @@ module vga_mmio(
     reg [3:0] row_d, dot_d, dot_q;
     reg [4:0] line_d, line_q;
     reg [2:0] style_q;
+    reg [3:0] paper_q;
     wire [15:0] cell_data = odd ? pair[31:16] : pair[15:0];
     wire [8:0] glyph;
     font_rom font(.clk(clk), .addr({cell_data[7:0],row_d}), .glyph(glyph));
@@ -67,6 +68,7 @@ module vga_mmio(
         enabled_d <= cursor[15]; enabled_q <= enabled_d;
         selected_q <= cell_data[11];
         style_q <= cell_data[10:8];
+        paper_q <= cell_data[15:12];
         cursor_d <= !cursor[14] && !blink[23] && {physical,col} == cursor[13:0] && y[3:0] >= 14;
         cursor_q <= cursor_d;
     end
@@ -87,6 +89,34 @@ module vga_mmio(
     wire [11:0] accent = theme==1 ? 12'hfb4 : theme==2 ? 12'h4f8 : 12'h5ec;
     wire [11:0] color = !theme || style_q==3 || style_q==4 ? ink :
                         style_q==1 ? accent : theme==1 ? 12'hfd8 : 12'hafa;
-    assign rgb = !enabled_q ? bg : inside_q && cursor_q ? accent :
+    // High nibble zero retains the original terminal styles and selection.
+    // Desktop cells use independent four-bit foreground and background.
+    function [11:0] palette;
+        input [3:0] index;
+        begin
+            case (index)
+                 0: palette=12'h112;
+                 1: palette=12'h123;
+                 2: palette=12'h246;
+                 3: palette=12'h58a;
+                 4: palette=12'h5ed;
+                 5: palette=12'hfd7;
+                 6: palette=12'hf88;
+                 7: palette=12'hfff;
+                 8: palette=12'h324;
+                 9: palette=12'h547;
+                10: palette=12'h966;
+                11: palette=12'hbac;
+                12: palette=12'h376;
+                13: palette=12'hcdf;
+                14: palette=12'h213;
+                15: palette=12'heef;
+            endcase
+        end
+    endfunction
+    wire [3:0] desktop_color=glyph[dot_q] ? {selected_q,style_q} : paper_q;
+    assign rgb = !enabled_q ? bg :
+                 inside_q && |paper_q ? palette(desktop_color) :
+                 inside_q && cursor_q ? accent :
                  inside_q && (glyph[dot_q] ^ selected_q) ? color : line_q==0 ? header : bg;
 endmodule

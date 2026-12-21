@@ -3,6 +3,7 @@
 #include "perf.h"
 #include "devices.h"
 #include "trace.h"
+#include "desktop.h"
 #include "boot.h"
 #include "editor.h"
 #include "fs.h"
@@ -84,7 +85,7 @@ static void execute(char *line) {
 }
 
 static void handle(unsigned event) {
-    if (trace_key(event) || devices_key(event) || perf_key(event) || boot_key(event) || media_key(event) || fs_key(event) || term_navigate(event) || ask_key(event)) return;
+    if (desktop_key(event) || trace_key(event) || devices_key(event) || perf_key(event) || boot_key(event) || media_key(event) || fs_key(event) || term_navigate(event) || ask_key(event)) return;
     if ((event&255)=='\t') { shell_tab(); return; }
     if ((event&CTRL) && ((event&255)|32)=='l') { term_clear(); term_prompt(); return; }
     unsigned old = edit.len;
@@ -97,7 +98,7 @@ static void handle(unsigned event) {
         term_finish(1);
         editor_commit();
         execute(cmd);
-        if (!trace_active() && !perf_active() && !devices_active()) term_prompt();
+        if (!desktop_active() && !trace_active() && !perf_active() && !devices_active()) term_prompt();
         break;
     }
     case INTERRUPT:
@@ -128,7 +129,8 @@ int main(void) {
         perf_poll();
         devices_poll();
         trace_poll();
-        if (!trace_active() && !perf_active() && !devices_active() && !term_paused() && net_ready()) {
+        desktop_poll();
+        if (!desktop_active() && !trace_active() && !perf_active() && !devices_active() && !term_paused() && net_ready()) {
             term_finish(0);
             net_print();
             term_newline();

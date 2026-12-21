@@ -7,7 +7,7 @@ LDFLAGS = -nostdlib -nostartfiles -Wl,--no-relax,-T,sections.ld,--build-id=none
 .PHONY: all
 all: program.mem data.mem
 
-SOURCES = startup.S main.c terminal.c editor.c net.c fs.c media.c ask.c boot.c shell.c calc.c perf.c bench.c devices.c trace.c
+SOURCES = startup.S main.c terminal.c editor.c net.c fs.c media.c ask.c boot.c shell.c calc.c perf.c bench.c devices.c trace.c desktop.c
 terminal.elf: $(SOURCES) $(wildcard *.h) sections.ld Makefile
 	$(CC) $(CFLAGS) $(LDFLAGS) $(SOURCES) -lgcc -o $@
 

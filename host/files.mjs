@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 export const CD=16, LIST=17, READ=18, OPEN=19, MKDIR=20,
   BEGIN=21, DATA=22, COMMIT=23, FETCH=24, COMPLETE=25, SEARCH=26,
   COPY=27, MOVE=28, REMOVE=29, DELETE=30, CLOCK=31
-export const APPS=69, NEW_APP=70, APP_COMPLETE=71
+export const APPS=69, NEW_APP=70, APP_COMPLETE=71, DIRECTORY=72
 export const samples=['demo','ok','loop','panel']
 export function validTarget(name) {
   return /^[A-Za-z_][A-Za-z0-9_-]{0,30}$/.test(name) && safeName(name+'.cpp')
@@ -363,6 +363,16 @@ export function filesystem(directory = share) {
     }
 
     cancel()
+    // Each directory page is self-contained. The board requests an absolute offset.
+    // 4 + 255 + 1 + 14*(60 + slash + newline) fits a single L12N reply.
+    if (type===DIRECTORY) {
+      requireThat(b.length>4)
+      const start=b.readUInt32BE(0), dir=resolve(b.subarray(4))
+      const names=entries(dir).sort((a,b)=>Number(b.endsWith('/'))-Number(a.endsWith('/')))
+      const head=Buffer.alloc(4)
+      head.writeUInt32BE(names.length)
+      return Buffer.concat([head,Buffer.from(dir.normalized+'\n'+names.slice(start,start+14).join('\n'))])
+    }
     if (type===NEW_APP) {
       const name=b.toString('latin1')
       requireThat(validTarget(name),'Invalid target')

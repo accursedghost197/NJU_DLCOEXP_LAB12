@@ -2,7 +2,7 @@ CC ?= cc
 CFLAGS = -std=c11 -Wall -Wextra -Werror
 FW = ../../firmware
 .PHONY: check
-check: editor_test terminal_test net_test fs_test player_test ask_test boot_test calc_test perf_test
+check: editor_test terminal_test net_test fs_test player_test ask_test boot_test calc_test perf_test desktop_test
 	./editor_test
 	./terminal_test
 	./net_test
@@ -12,6 +12,10 @@ check: editor_test terminal_test net_test fs_test player_test ask_test boot_test
 	./boot_test
 	./calc_test
 	./perf_test
+	./desktop_test
+
+desktop_test: desktop_test.c $(FW)/desktop.c $(FW)/desktop_art.h $(wildcard $(FW)/*.h)
+	$(CC) $(CFLAGS) $< -o $@
 
 perf_test: perf_test.c $(FW)/perf.c $(FW)/perf.h $(FW)/mmio.h $(FW)/net.h $(FW)/media.h $(FW)/terminal.h
 	$(CC) $(CFLAGS) $< -o $@

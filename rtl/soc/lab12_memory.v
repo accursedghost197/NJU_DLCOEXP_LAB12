@@ -11,7 +11,7 @@ module lab12_memory(
     output reg [31:0] ram_read
 );
     (* rom_style = "block" *) reg [31:0] rom [0:16383];
-    (* ram_style = "block" *) reg [31:0] ram [0:8191];
+    (* ram_style = "block" *) reg [31:0] ram [0:16383];
     initial $readmemh("program.mem", rom);
     initial $readmemh("data.mem", ram);
 
@@ -33,12 +33,12 @@ module lab12_memory(
         if (code_write) app_code[address[14:2]]<=aligned;
         readback_q<=app_code[address[14:2]];
         select_app<=address[31:15]==(32'h110000>>15);
-        ram_q<=ram[address[14:2]];
+        ram_q<=ram[address[15:2]];
         app_q<=app_data[address[14:2]];
         for (i=0;i<4;i=i+1)
             if (app_write && lanes[i]) app_data[address[14:2]][i*8 +: 8]<=aligned[i*8 +: 8];
         for (i = 0; i < 4; i = i + 1)
-            if (ram_write && lanes[i]) ram[address[14:2]][i*8 +: 8] <= aligned[i*8 +: 8];
+            if (ram_write && lanes[i]) ram[address[15:2]][i*8 +: 8] <= aligned[i*8 +: 8];
         offset <= address[1:0];
         read_op <= memop;
     end

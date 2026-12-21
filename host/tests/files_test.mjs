@@ -7,7 +7,7 @@ import dgram from 'node:dgram'
 import { once } from 'node:events'
 import { listen, CONTROL, service, encode, decode, HELLO, CANCEL } from '../lab12d.mjs'
 import { filesystem, CD, LIST, READ, OPEN, MKDIR, BEGIN, DATA, COMMIT, FETCH } from '../files.mjs'
-import { COMPLETE, SEARCH, COPY, MOVE, REMOVE, DELETE, CLOCK } from '../files.mjs'
+import { DIRECTORY, COMPLETE, SEARCH, COPY, MOVE, REMOVE, DELETE, CLOCK } from '../files.mjs'
 
 const temp=fs.mkdtempSync(fileURLToPath(new URL('../../../lab12-fstest-', import.meta.url)))
 const external=fs.mkdtempSync(temp+'-outside-')
@@ -51,6 +51,26 @@ try {
   rpc(HELLO)
   assert.equal(rpc(CD,'/..').toString(),'/')
   rpc(MKDIR,'/notes')
+  function browse(dir,start=0,error) {
+    const b=Buffer.alloc(4)
+    b.writeUInt32BE(start)
+    const reply=rpc(DIRECTORY,Buffer.concat([b,Buffer.from(dir)]),error)
+    if (error) return
+    const [name,...rows]=reply.subarray(4).toString().split('\n')
+    return [reply.readUInt32BE(),name,...rows.filter(Boolean)]
+  }
+  assert.deepEqual(browse('/notes'),[0,'/notes'])
+  const children=Array.from({length:17},(_,i)=>'file '+String(i).padStart(2,'0')+'.txt')
+  for (const name of children) fs.writeFileSync(path.join(temp,'notes',name),'ok')
+  fs.mkdirSync(path.join(temp,'notes','zz'))
+  assert.deepEqual(browse('/notes'),[18,'/notes','zz/',...children.slice(0,13)])
+  assert.deepEqual(browse('/notes',14),[18,'/notes',...children.slice(13)])
+  assert.deepEqual(browse('/notes/..'),[1,'/','notes/'])
+  browse('/../',0,'DENIED')
+  browse('/notes/file 00.txt',0,'NOT A DIRECTORY')
+  for (const name of children) fs.unlinkSync(path.join(temp,'notes',name))
+  fs.rmdirSync(path.join(temp,'notes','zz'))
+  console.log('PASS M13 directory paging, empty, spaces, folder ordering and boundaries')
   assert.match(rpc(CLOCK,'').toString(),/^\d\d:\d\d:\d\d$/)
   const tab=(s,d=0)=>rpc(COMPLETE,Buffer.concat([Buffer.of(d),Buffer.from(s)])).toString()
   assert.equal(tab('/no',1),'tes/\n')

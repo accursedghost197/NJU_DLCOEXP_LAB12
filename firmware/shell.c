@@ -6,6 +6,7 @@
 #include "ask.h"
 #include "perf.h"
 #include "trace.h"
+#include "desktop.h"
 #include "boot.h"
 
 static const struct command { const char *name,*usage; } commands[]={
@@ -24,6 +25,8 @@ static const struct command { const char *name,*usage; } commands[]={
     {"btn","btn [clear]          Held and sticky keys, bits 0..4 C U D L R"},
     {"led","led [HEX|on|off]     Read or set 16 LEDs"},
     {"seg","seg [HEX [DP]|off]   Eight hex digits, optional dot mask"},
+    {"desktop","desktop              Open the graphical launcher"},
+    {"files","files [DIR]          Browse the shared folder"},
     {"trace","trace [demo|first|last|clear]  Replay pipeline cycles"},
     {"top","top                  Space pause, R reset, T test, Esc exit"},
     {"bench","bench [fib|sort|matrix|crc|copy|pipe]    Run CPU tests"},
@@ -87,7 +90,7 @@ static void help(const char *arg) {
         "FILES       pwd    ls    cd    mkdir    cat    edit",
         "  cp SRC DEST    mv SRC DEST    rm FILE    grep WORD FILE",
         "MEDIA       bars    view FILE    play [10|20|30] FILE",
-        "  Space pause / resume     Esc exit",
+        "  Space pause / resume     Esc exit     desktop    files [DIR]",
         "CODEX       ask QUESTION    ask + MORE    ask /new",
         "  askfile FILE    asksave NAME.txt    Y/N review changes",
         "RV32I       build NAME    load NAME    run NAME    netboot NAME",
@@ -97,7 +100,7 @@ static void help(const char *arg) {
 }
 static void system_info(void) {
     line("SYSTEM     Nexys A7-100T    RV32I    5 stages    25 MHz",PROMPT);
-    line("Terminal   64 KiB ROM       32 KiB RAM",RESULT);
+    line("Terminal   64 KiB ROM       64 KiB RAM",RESULT);
     line("Apps       32 KiB code      32 KiB data       5 s watchdog",RESULT);
     line("Video      640x480          68x29 text        160x120 RGB332",RESULT);
     term_print("Uptime     ",RESULT); term_unsigned(TIMER_SECONDS);
@@ -106,6 +109,7 @@ static void system_info(void) {
 }
 int shell_command(const char *cmd,const char *arg) {
     if (eq(cmd,"help")) help(arg);
+    else if (eq(cmd,"desktop") || eq(cmd,"files")) desktop_open(eq(cmd,"files"),arg);
     else if (eq(cmd,"trace")) trace_command(arg);
     else if (eq(cmd,"calc")) {
         int32_t value;
@@ -211,10 +215,10 @@ void shell_tab(void) {
             else if (eq(cmd,"grep")) return;
         }
         if (eq(cmd,"play") && *arg>='1' && *arg<='3' && arg[1]=='0' && arg[2]==' ') arg+=3;
-        if (pair || eq(cmd,"cd") || eq(cmd,"ls") || eq(cmd,"cat") || eq(cmd,"edit") ||
+        if (pair || eq(cmd,"files") || eq(cmd,"cd") || eq(cmd,"ls") || eq(cmd,"cat") || eq(cmd,"edit") ||
             eq(cmd,"mkdir") || eq(cmd,"rm") || eq(cmd,"view") || eq(cmd,"play") || eq(cmd,"askfile")) {
             if (ask_busy() || fs_busy() || net_busy()) term_notice("Busy");
-            else fs_complete(arg,eq(cmd,"cd"));
+            else fs_complete(arg,eq(cmd,"cd") || eq(cmd,"files"));
         } else term_notice("No completion here");
     }
 }

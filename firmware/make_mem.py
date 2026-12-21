@@ -5,7 +5,7 @@ import sys
 
 source, target = map(Path, sys.argv[1:])
 data = source.read_bytes()
-capacity = 65536 if target.name == "program.mem" else 32768
+capacity = 65536
 if len(data) > capacity or len(data) % 4:
     raise ValueError(f"{source} must be word-aligned and fit in the target bank")
 words = struct.iter_unpack("<I", data.ljust(capacity, b"\0"))

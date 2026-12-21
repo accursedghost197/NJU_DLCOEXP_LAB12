@@ -1,0 +1,124 @@
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "../../firmware/mmio.h"
+static union { uint16_t cells[16384]; uint32_t words[8192]; } display;
+static uint32_t cursor,seconds,link_status=3;
+#undef TEXT_CELLS
+#undef TEXT_WORDS
+#undef VGA_CURSOR
+#undef TIMER_SECONDS
+#undef REG32
+#define TEXT_CELLS display.cells
+#define TEXT_WORDS display.words
+#define VGA_CURSOR cursor
+#define TIMER_SECONDS seconds
+#define REG32(a) link_status
+#include "../../firmware/desktop.c"
+
+unsigned char net_data[1201];
+unsigned net_length;
+static int result,overlay,aborted,running;
+static unsigned op;
+static char opened[256];
+int net_file_request(unsigned type,unsigned n) {
+    assert(!op && n<=1200);
+    if (!link_status) return 0;
+    op=type; net_length=n; result=0; return 1;
+}
+void net_file_abort(void) { ++aborted; op=0; }
+int net_file_result(void) { return result; }
+int net_busy(void) { return op!=0; }
+int net_ready(void) { return 0; }
+unsigned net_session(void) { return link_status?42:0; }
+const char *fs_cwd(void) { return "/"; }
+unsigned fs_request_path(const char *s,unsigned i) { return put(i,s); }
+int fs_busy(void) { return running==1; }
+int fs_command(const char *cmd,const char *p) {
+    assert(!strcmp(cmd,"edit") && !overlay);
+    copy(opened,p); running=1; return 1;
+}
+int media_command(const char *cmd,const char *p) {
+    assert(!overlay);
+    copy(opened,p); running=!strcmp(cmd,"play")?2:3; return 1;
+}
+int media_active(void) { return running==2 || running==3; }
+int ask_busy(void) { return 0; }
+int devices_active(void) { return running==4; }
+int perf_active(void) { return running==5; }
+int trace_active(void) { return running==6; }
+int devices_command(const char *a,const char *b) { (void)a; (void)b; running=4; return 1; }
+void perf_open(void) { running=5; }
+void trace_command(const char *s) { assert(!strcmp(s,"demo")); running=6; }
+int perf_key(unsigned e) { (void)e; return 0; }
+int trace_key(unsigned e) { (void)e; return 0; }
+int devices_key(unsigned e) { (void)e; return 0; }
+int media_key(unsigned e) { (void)e; return 0; }
+int fs_key(unsigned e) { (void)e; return 0; }
+void term_print(const char *s,enum text_style style) { (void)s; (void)style; }
+void term_newline(void) {}
+void term_prompt(void) {}
+void term_overlay(int open) { assert(overlay!=open); overlay=open; }
+
+static void key(unsigned e) { assert(desktop_key(e)); }
+static void type(const char *s) { while (*s) key(*s++); }
+static void reply(unsigned code,const char *bytes,unsigned size) {
+    assert(op==code);
+    op=0; result=1; net_length=size;
+    memcpy(net_data,bytes,size); net_data[size]=0;
+    desktop_poll();
+}
+static void listing(void) {
+    const char page[]="\0\0\0\4/\nnotes/\na b.txt\nx.JPG\nz.gif";
+    reply(DIRECTORY,page,sizeof page-1);
+    assert(count==4 && types[0]==FOLDER && types[2]==IMAGE && types[3]==VIDEO);
+}
+static void check(unsigned code,const char *s,unsigned n) {
+    assert(op==code && net_length==n && !memcmp(net_data,s,n));
+}
+int main(void) {
+    link_status=0;
+    desktop_open(0,"");
+    assert(screen==HOME_SCREEN && overlay);
+    key('f'); assert(!op && screen==FILES);
+    key(ESC);
+    for (int i=3;i<=6;++i) {
+        key('0'+i); assert(!overlay && running);
+        running=0; desktop_poll(); assert(overlay);
+    }
+    link_status=3; key('f');
+    check(DIRECTORY,"\0\0\0\0/",5); listing();
+    key(DOWN); key(CTRL|'c'); key(CTRL|'v'); key(CTRL|'a'); type("dup.txt\r");
+    check(COPY,"/a b.txt\0/dup.txt",17);
+    key(ESC); assert(op==COPY);
+    reply(COPY,"OK",2); listing();
+    key('r'); key(CTRL|'a'); type("b.txt\r");
+    check(MOVE,"/a b.txt\0/b.txt",15);
+    reply(MOVE,"OK",2); listing();
+    key(DELETE_KEY); check(REMOVE,"/a b.txt",8);
+    reply(REMOVE,"abcd/a b.txt",12); key('n'); assert(!op && aborted==1);
+    key(DELETE_KEY); reply(REMOVE,"abcd/a b.txt",12); key('y');
+    check(DELETE_FILE,"abcd",4); reply(DELETE_FILE,"OK",2); listing();
+    key('d'); type("work\r"); check(MKDIR,"/work",5); reply(MKDIR,"/work",5); listing();
+    key('n'); type("new.txt\r"); assert(running==1 && !strcmp(opened,"/new.txt"));
+    running=0; desktop_poll(); listing();
+    key(DOWN); key('\r'); assert(running==3 && !strcmp(opened,"/x.JPG"));
+    running=0; desktop_poll(); listing();
+    key(END); key('\r'); assert(running==2 && !strcmp(opened,"/z.gif"));
+    running=0; desktop_poll(); listing();
+    key(CTRL|'x'); key(HOME); key('\r'); check(DIRECTORY,"\0\0\0\0/notes",10);
+    reply(DIRECTORY,"\0\0\0\0/notes\n",11);
+    assert(!count && !strcmp(dir,"/notes"));
+    key(CTRL|'v'); key('\r'); check(MOVE,"/z.gif\0/notes/z.gif",19);
+    reply(MOVE,"OK",2);
+    reply(DIRECTORY,"bad",3); assert(!count && !strcmp(dir,"/notes"));
+    key(ESC); key(ESC); assert(!desktop_active() && !overlay);
+    desktop_open(1,"/notes");
+    const char many[]="\0\0\0\17/notes\na\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nm\nn";
+    reply(DIRECTORY,many,sizeof many-1);
+    key(KEY_PAGE_DOWN); check(DIRECTORY,"\0\0\0\16/notes",10);
+    reply(DIRECTORY,"\0\0\0\17/notes\nz",12);
+    assert(start==14 && !strcmp(names[0],"z"));
+    key(ESC); assert(!overlay);
+    puts("PASS M13 desktop launcher, paged files, editor, media, clipboard and delete confirmation");
+}

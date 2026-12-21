@@ -190,7 +190,8 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
                 if (visible_q) begin
                     if (x_q != pixels % 640 || y_q != pixels / 640)
                         $fatal(1,"scanout order at pixel %0d",pixels);
-                    if (y_q == 4 && x_q >= 14 && x_q < 23) begin
+                    if (y_q == 4 && x_q >= 14 && x_q < 23 &&
+                        filename!="desktop_rgb.hex" && filename!="files_rgb.hex") begin
                         expected = title_row[x_q-14] ? 12'heff : 12'h245;
                         if ({r,g,b} !== expected) $fatal(1,"title glyph pixel %0d",x_q);
                     end
@@ -381,6 +382,50 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
             if (!auto_en) repeat (3500) @(posedge dut.clk);
         end
     endtask
+    task desktop_tests;
+        begin
+            boot_reset(0);
+            type_text("desktop"); keys.kbd_sendcode('h5a);
+            wait(dut.screen.cursor===16'hc000);
+            expect_text(127,12,'h17,"Desktop");
+            expect_text(8,6,'h41,"Files");
+            capture_frame("desktop_rgb.hex");
+            page_key('h74); repeat(18000) @(posedge dut.clk);
+            expect_text(8,19,'h41,"Terminal");
+            type_text("f");
+            peer.file_rpc(72,5,63,{32'd0,"/"},{32'd7,"/",8'd10,"media/",8'd10,"notes/",8'd10,"src/",8'd10,"demo.cpp",8'd10,"flower.png",8'd10,"hello.txt",8'd10,"wave.gif"});
+            repeat(200000) @(posedge dut.clk);
+            expect_text(6,9,'h41,"media");
+            expect_text(7,9,'h27,"notes");
+            capture_frame("files_rgb.hex");
+            page_key('h72); keys.kbd_sendcode('h5a);
+            peer.file_rpc(72,10,18,{32'd0,"/notes"},{32'd1,"/notes",8'd10,"abc.txt"});
+            repeat(200000) @(posedge dut.clk);
+            expect_text(6,9,'h41,"abc.txt");
+            keys.kbd_sendcode('h5a);
+            peer.file_rpc(19,14,26,"/notes/abc.txt",{192'd0,"hi"});
+            wait(dut.screen.cursor===16'h8001);
+            repeat(30000) @(posedge dut.clk);
+            expect_text(0,1,0,"hi");
+            keys.kbd_sendcode('h76);
+            peer.file_rpc(72,10,18,{32'd0,"/notes"},{32'd1,"/notes",8'd10,"abc.txt"});
+            repeat(200000) @(posedge dut.clk);
+            keys.kbd_sendcode('h66);
+            peer.file_rpc(72,5,63,{32'd0,"/"},{32'd7,"/",8'd10,"media/",8'd10,"notes/",8'd10,"src/",8'd10,"demo.cpp",8'd10,"flower.png",8'd10,"hello.txt",8'd10,"wave.gif"});
+            repeat(200000) @(posedge dut.clk);
+            expect_text(6,9,'h41,"media");
+            keys.kbd_sendcode('h76);
+            repeat(180000) @(posedge dut.clk);
+            expect_text(127,12,'h17,"Desktop");
+            keys.kbd_sendcode('h76);
+            prompt_line=1; await_prompt;
+            expect_text(127,1,4,"terminal");
+            expect_text(0,3,0,"desktop");
+            $display("PASS M13 desktop, directory RPC, editor round trip, parent and terminal restore");
+            peer.online=0; sw=1; repeat(15) @(posedge dut.clk);
+            wait(dut.screen.cursor==0); prompt_line=0;
+        end
+    endtask
     task after_app;
         input integer lines,why;
         begin
@@ -545,6 +590,8 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
 
     integer i;
     initial begin
+        #400;
+        desktop_tests;
         if (!BOOT_ONLY) begin
         #400 sw = 0;
         await_prompt;
