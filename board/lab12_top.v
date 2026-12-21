@@ -8,6 +8,7 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
     output wire [6:0] SEG,
     output wire DP,
     output wire [3:0] VGA_R, VGA_G, VGA_B,
+    output wire AUD_PWM, AUD_SD,
     output wire VGA_HS, VGA_VS,
     output wire ETH_REFCLK, ETH_RSTN, ETH_MDC, ETH_TXEN,
     output wire [1:0] ETH_TXD, inout wire ETH_MDIO,
@@ -93,7 +94,16 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
         .code_write(code_write), .code_read(code_read), .text_bytes(text_bytes),
         .fetch_error(fetch_error), .invalid_fetch(invalid_fetch), .pc(pc), .address(address), .aligned(aligned), .lanes(lanes),
         .memop(memop), .ram_write(ram_write), .instruction(instruction), .ram_read(ram_read));
-    lab12_mmio bus(.clk(clk), .reset(cpu_reset), .running(running),.loading(loading),
+    wire [1:0] music_status;
+    wire music_active, music_write;
+    wire [11:0] music_addr;
+    wire [15:0] music_data, music_cursor;
+    music_system music(.clk(eth_clk),.reset(eth_reset),.host_clk(clk),.host_reset(reset),
+        .host_write(store && !running && !cpu_reset && memop==2),.enable(SW[15]),
+        .host_addr(address),.host_data(write_data),.status(music_status),
+        .active(music_active),.pwm(AUD_PWM),.sd(AUD_SD),.cell_write(music_write),
+        .cell_addr(music_addr),.cell_data(music_data),.cursor(music_cursor));
+    lab12_mmio bus(.music_status(music_status),.clk(clk), .reset(cpu_reset), .running(running),.loading(loading),
         .app_write(app_write),.code_write(code_write),.loader_read(loader_read),.code_read(code_read), .store(store), .address(address),
         .ram_read(ram_read), .write_data(write_data), .aligned(aligned), .lanes(lanes),
         .seconds(seconds), .memop(memop), .key_ready(key_ready),
@@ -107,7 +117,9 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
     wire [9:0] x,y;
     wire valid;
     wire [11:0] rgb,text_rgb;
-    vga_mmio screen(.clk(clk), .reset(reset), .valid(valid), .x(x), .y(y),
+    vga_mmio screen(.music_clk(eth_clk),.music_active(music_active),.music_write(music_write),
+        .music_addr(music_addr),.music_data(music_data),.music_cursor(music_cursor),
+        .clk(clk), .reset(reset), .valid(valid), .x(x), .y(y),
         .theme_write(store && !cpu_reset && !running && memop==2 && address==32'h00208008),
         .screen_write(screen_write), .first_write(first_write), .cursor_write(cursor_write),
         .address(address[14:0]), .write_data(write_data), .lanes(lanes), .aligned(aligned), .rgb(text_rgb),.read_pair(screen_read));

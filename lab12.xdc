@@ -82,6 +82,8 @@ set_false_path -from [get_ports {PS2_DATA}] -to [get_cells -hier -regexp {.*ps2_
 create_clock -name board_clk -period 10.000 [get_ports CLK100MHZ]
 create_generated_clock -name terminal_clk -source [get_ports CLK100MHZ] -divide_by 4 [get_pins pixel_buf/O]
 
+set_property -dict { PACKAGE_PIN A11 IOSTANDARD LVCMOS33 } [get_ports AUD_PWM]
+set_property -dict { PACKAGE_PIN D12 IOSTANDARD LVCMOS33 } [get_ports AUD_SD]
 # LAN8720A, 100 Mb/s RMII
 set_property -dict { PACKAGE_PIN C9 IOSTANDARD LVCMOS33 } [get_ports {ETH_MDC}]
 set_property -dict { PACKAGE_PIN A9 IOSTANDARD LVCMOS33 } [get_ports {ETH_MDIO}]
@@ -98,11 +100,15 @@ set_property PULLUP true [get_ports ETH_MDIO]
 set_property SLEW FAST [get_ports ETH_REFCLK]
 create_generated_clock -name rmii -source [get_ports CLK100MHZ] -divide_by 2 [get_pins eth_buf/O]
 create_generated_clock -name phy_ref -source [get_pins forward_clock/C] -divide_by 1 [get_ports ETH_REFCLK]
+set_property -dict { PACKAGE_PIN A11 IOSTANDARD LVCMOS33 } [get_ports AUD_PWM]
+set_property -dict { PACKAGE_PIN D12 IOSTANDARD LVCMOS33 } [get_ports AUD_SD]
 # LAN8720A REF_CLK IN mode, including 0.5 ns trace allowance
 set_input_delay -clock phy_ref -max 14.5 [get_ports {ETH_RXD[*] ETH_CRSDV ETH_RXERR}]
 set_input_delay -clock phy_ref -min 2.5 [get_ports {ETH_RXD[*] ETH_CRSDV ETH_RXERR}]
 set_output_delay -clock phy_ref -max 4.5 [get_ports {ETH_TXD[*] ETH_TXEN}]
 set_output_delay -clock phy_ref -min -2.0 [get_ports {ETH_TXD[*] ETH_TXEN}]
+set_output_delay -clock rmii -max 5 [get_ports {AUD_PWM AUD_SD}]
+set_output_delay -clock rmii -min 0 [get_ports {AUD_PWM AUD_SD}]
 # Management I/O operates with clock enables (32 clocks per half-period).
 set_input_delay -clock rmii -max 5 [get_ports ETH_MDIO]
 set_input_delay -clock rmii -min 0 [get_ports ETH_MDIO]

@@ -3,7 +3,10 @@
 *.log
 *.jou
 *.str
+/firmware/audio/tests/build/
+/firmware/audio/simple-daw/build/
 /firmware/*.elf
+/firmware/*.elf.*
 /firmware/*.bin
 /host/tests/*_test
 /host/tests/*.exe

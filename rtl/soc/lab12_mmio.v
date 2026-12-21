@@ -6,6 +6,7 @@ module lab12_mmio(
     output wire app_write, code_write,
     input wire [31:0] address, write_data, ram_read, seconds,
     input wire [2:0] memop,
+    input wire [1:0] music_status,
     input wire key_ready,
     input wire [15:0] key_data,
     input wire [31:0] key_drops, millis, screen_read, net_read, perf_read, trace_read,
@@ -54,6 +55,7 @@ module lab12_mmio(
             32'h00300000: peripheral_data <= {31'b0, key_ready};
             32'h00300004: peripheral_data <= {16'b0, key_data};
             32'h0030000c: peripheral_data <= key_drops;
+            32'h00900000: peripheral_data <= {30'b0,music_status};
             32'h00400004: peripheral_data <= millis;
             32'h00400000: peripheral_data <= seconds;
             default: peripheral_data <= address[31:6]==26'h0010004 && address[1:0]==0 ? perf_read : 0;

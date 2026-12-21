@@ -42,6 +42,7 @@ static const struct command { const char *name,*usage; } commands[]={
     {"cp","cp SRC DEST          Copy file to a new name"},
     {"mv","mv SRC DEST          Move file to a new name"},
     {"rm","rm FILE              Review and confirm with Y or N"},
+    {"audio","audio                Music studio, SW15 sound, Ctrl+C exits"},
     {"bars","bars                 Offline VGA test, Esc close"},
     {"view","view FILE            View image, Esc close"},
     {"play","play [10|20|30] FILE   GIF or video, Space pause, Esc exit"},
@@ -89,7 +90,7 @@ static void help(const char *arg) {
         "  net echo TEXT    net test [N]    ping host",
         "FILES       pwd    ls    cd    mkdir    cat    edit",
         "  cp SRC DEST    mv SRC DEST    rm FILE    grep WORD FILE",
-        "MEDIA       bars    view FILE    play [10|20|30] FILE",
+        "MEDIA       bars    view FILE    play [10|20|30] FILE    audio",
         "  Space pause / resume     Esc exit     desktop    files [DIR]",
         "CODEX       ask QUESTION    ask + MORE    ask /new",
         "  askfile FILE    asksave NAME.txt    Y/N review changes",
@@ -101,6 +102,7 @@ static void help(const char *arg) {
 static void system_info(void) {
     line("SYSTEM     Nexys A7-100T    RV32I    5 stages    25 MHz",PROMPT);
     line("Terminal   64 KiB ROM       64 KiB RAM",RESULT);
+    line("Audio      RV32IM 50 MHz    64/128 KiB        22050 Hz   SW15",RESULT);
     line("Apps       32 KiB code      32 KiB data       5 s watchdog",RESULT);
     line("Video      640x480          68x29 text        160x120 RGB332",RESULT);
     term_print("Uptime     ",RESULT); term_unsigned(TIMER_SECONDS);

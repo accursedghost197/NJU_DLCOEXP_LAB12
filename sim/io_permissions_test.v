@@ -77,7 +77,8 @@ module io_permissions_test;
         reject(IO+8,1,0); reject(IO+28,2,0); reject(IO+32,2,1);
         reject(32'h00500000,2,0); reject(32'h00208008,2,1);
         reject(32'h00400100,2,1); reject(32'h00100000,2,1);
-        $display("PASS M10 seven readable ports, four writable ports, 13 denied accesses");
+        reject(32'h00900000,2,0); reject(32'h00900000,2,1); reject(32'h00900004,2,1);
+        $display("PASS M10 seven readable ports, four writable ports, 16 denied accesses");
         $finish;
     end
     initial #50000 $fatal(1,"permissions timeout");

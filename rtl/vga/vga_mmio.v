@@ -1,6 +1,9 @@
 `timescale 1ns/1ps
 module vga_mmio(
     input wire clk, reset, valid,
+    input wire music_clk, music_active, music_write,
+    input wire [11:0] music_addr,
+    input wire [15:0] music_data, music_cursor,
     input wire [9:0] x, y,
     input wire screen_write, first_write, cursor_write, theme_write,
     input wire [14:0] address,
@@ -60,7 +63,19 @@ module vga_mmio(
     reg [4:0] line_d, line_q;
     reg [2:0] style_q;
     reg [3:0] paper_q;
-    wire [15:0] cell_data = odd ? pair[31:16] : pair[15:0];
+    // Independent character plane, same scan latency as the terminal.
+    (* ram_style="block" *) reg [15:0] music_cells [0:4095];
+    reg [15:0] music_cell;
+    reg music_d;
+    always @(posedge music_clk)
+        if (music_write) music_cells[music_addr] <= music_data;
+    always @(posedge clk) begin
+        music_cell <= music_cells[{line,col}];
+        music_d <= music_active;
+    end
+    wire [15:0] selected_cursor = music_active ? music_cursor : cursor;
+    wire [6:0] cursor_row = music_active ? {2'b0,line} : physical;
+    wire [15:0] cell_data = music_d ? music_cell : odd ? pair[31:16] : pair[15:0];
     wire [8:0] glyph;
     font_rom font(.clk(clk), .addr({cell_data[7:0],row_d}), .glyph(glyph));
     always @(posedge clk) begin
@@ -70,11 +85,11 @@ module vga_mmio(
         dot_d <= dot; dot_q <= dot_d;
         line_d <= line; line_q <= line_d;
         inside_d <= inside_cells; inside_q <= inside_d;
-        enabled_d <= cursor[15]; enabled_q <= enabled_d;
+        enabled_d <= selected_cursor[15]; enabled_q <= enabled_d;
         selected_q <= cell_data[11];
         style_q <= cell_data[10:8];
         paper_q <= cell_data[15:12];
-        cursor_d <= !cursor[14] && !blink[23] && {physical,col} == cursor[13:0] && y[3:0] >= 14;
+        cursor_d <= !selected_cursor[14] && !blink[23] && {cursor_row,col} == selected_cursor[13:0] && y[3:0] >= 14;
         cursor_q <= cursor_d;
     end
 
@@ -131,7 +146,7 @@ module vga_mmio(
     reg in_sprite_d, opaque_q;
     reg [11:0] sprite_q;
     always @(posedge clk) begin
-        in_sprite_d <= valid && show_mascot && sx<256 && sy<256;
+        in_sprite_d <= valid && !music_active && show_mascot && sx<256 && sy<256;
         index_d <= mascot[{sy[7:1],sx[7:1]}];
         opaque_q <= in_sprite_d && index_d!=0;
         sprite_q <= fur[index_d];

@@ -1,4 +1,5 @@
 #include "desktop.h"
+#include "music.h"
 #include "desktop_art.h"
 #include "mmio.h"
 #include "terminal.h"
@@ -103,7 +104,7 @@ static void home(void) {
     for (unsigned i=0;i<6;++i) card(i);
     fill(0,27,70,2,NIGHT);
     label(3,27,"Arrows / Tab   Select        Enter   Launch        Esc   Terminal",MINT,NIGHT);
-    label(3,28,"F   Files         T   Terminal         1 - 6   Quick launch",ICE,NIGHT);
+    label(3,28,"F   Files       A   Audio       T   Terminal       1 - 6   Launch",ICE,NIGHT);
     VGA_CURSOR=VGA_ENABLED|VGA_HIDE_CURSOR|VGA_MASCOT;
 }
 static void message(const char *s) {
@@ -349,6 +350,7 @@ int desktop_key(unsigned event) {
     unsigned k=event&255,ch=k|32,old=app;
     if (screen==FILES) manage(k,ch,event&CTRL);
     else if (k==ESC || ch=='t' || ((event&CTRL) && ch=='c')) leave();
+    else if (ch=='a' && !(event&CTRL)) music_open();
     else if (k=='\r' || ch=='f' || (k>='1' && k<='6')) {
         if (ch=='f') app=0;
         else if (k!='\r') app=k-'1';

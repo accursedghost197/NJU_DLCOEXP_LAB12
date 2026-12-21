@@ -1,4 +1,5 @@
 #include "ask.h"
+#include "music.h"
 #include "shell.h"
 #include "perf.h"
 #include "devices.h"
@@ -53,6 +54,12 @@ static void execute(char *line) {
     if (*arg) *arg++ = 0;
     arg = skip_spaces(arg);
     if (devices_command(cmd,arg) || shell_command(cmd,arg)) return;
+    if (equal(cmd,"audio")) {
+        if (*arg) term_print("Usage: audio",ERROR_TEXT);
+        else if (ask_busy() || net_busy() || fs_busy()) term_print("Busy",ERROR_TEXT);
+        else music_open();
+        return;
+    }
     if (equal(cmd, "keys")) {
         term_print("Arrows Home End Delete  Shift: select  Ctrl+Left/Right: word", RESULT);
         term_newline();

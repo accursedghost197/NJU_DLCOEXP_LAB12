@@ -8,7 +8,7 @@
 
 ## 1 离线启动与键盘
 
-SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Vivado Hardware Manager → Open Target → Auto Connect → Program Device 加载 `build/lab12_top.bit`。SW0 拨到 1 再回 0，检查 LED0 亮、标题 `terminal` 和提示符 `>`。
+SW1、SW15 先置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Vivado Hardware Manager → Open Target → Auto Connect → Program Device 加载 `build/lab12_top.bit`。SW0 拨到 1 再回 0，检查 LED0 亮、标题 `terminal` 和提示符 `>`。
 
 | 板端操作 | 应看到的结果 |
 | --- | --- |
@@ -18,7 +18,7 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 | `sysinfo`、`theme dark\|amber\|green` | 显示系统和链路信息，切换默认、琥珀、绿色主题 |
 | `hello`、`time` | `Hello World!`、复位后的运行秒数 |
 | `fib N` | N 取 0–47。`fib 12` 得 `144`，`fib 48` 给出用法 |
-| `desktop` | 方向键或 Tab 选图标，Enter 打开。1 文件，2 终端，3 性能，4 回放最新流水线记录（无记录时演示），5 外设，6 彩条。Esc 返回，T 回终端 |
+| `desktop` | 方向键或 Tab 选图标，Enter 打开。1 文件，2 终端，3 性能，4 回放最新流水线记录（无记录时演示），5 外设，6 彩条，A 音频。Esc 返回，T 回终端 |
 | `trace demo`、`trace` | 离线演示或回看最近一次应用。方向键单周期，PgUp / PgDn 翻页，Home / End 首尾，N / P 定位停顿或冲刷，空格播放或暂停，Esc / Ctrl+C 返回 |
 | `trace first`、`trace last`、`trace clear` | 选择以后应用开头或结尾的 256 个周期，默认结尾。clear 清除记录。[操作示例](m12.md) |
 | `bench` | 运行全部基准，检查七行 PASS。可单测 `fib`、`sort`、`matrix`、`crc`、`copy`、`pipe`，如 `bench sort` |
@@ -44,6 +44,22 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 **验收**　输入 `fib 12`，先不回车。按两次 Shift+←，再按 Ctrl+X、Ctrl+V、Enter。看到 `144` 后按 Ctrl+Shift+↑、Shift+End、Ctrl+C、Esc、Ctrl+V，输入行应出现 `144`。按 Ctrl+C 清空。连续执行三次 `help`，再翻页检查回滚。
 
 命令行最多 127 个可打印 ASCII 字符。板上剪贴板上限 511 字节，与电脑独立。多行粘贴到命令行时换行变空格。复位会清空草稿、回滚、命令历史和剪贴板。
+
+### 离线音频工作台
+
+耳机或有源音箱接开发板的 3.5 mm 音频输出，先调低外部音量。终端输入 `audio`，或在桌面主页按 A，看到 `audio>` 后将 **SW15 拨到 1**。拨回 0 可静音，曲目继续推进。离开音频界面后功放会自动关闭。SW1 始终留给网络启动。
+
+| 在哪里操作 | 输入与预期 |
+| --- | --- |
+| `audio>` | `play` 从头播放内置多轨曲目 Brainiac Maniac，约 2 分 03 秒，播完回音频主页。Ctrl+C 提前退出。普通终端的 `play FILE` 仍播放网络视频或 GIF |
+| `audio>` | `synth` 循环旋律。试 `set vol 100`、`adjust vol -10`、`save labtone`，在下一音符听音量变化。已命名音色用 `save` 覆盖，`new` 建立新音色 |
+| 合成器 | `view fx`、`view wave`、`view env`、`view lfo`、`view bank` 切换页面。BANK 页用 ↑↓ 选中，Enter 切换，Esc 返回。未保存修改需先保存才能换音色 |
+| `audio>` | `daw` 打开 12 轨循环工作台。依次输入 `new organ`、`enter 0`、`set 0 4 c4`、`many 4 2 2 6 e4 g4 c5`，检查卷帘中的音符和循环声。音符在播放指针经过时发声 |
+| DAW 轨道 | `set 起点 长度 音高`、`many 起点 长度 间隔 [次数] 音高...`，时间按十六分音符计，起点 0–127。`undo` 撤销最近一次编辑，`bar N`、`next`、`prev`、`up`、`down` 移动视图。`back` 或 Esc 退回总览 |
+| DAW 总览 | `new [音色]`、`tone 轨号 音色`、`del 轨号`、`bpm 40..300`、`enter 轨号`。总览 `quit` 或 DAW 任意页 Ctrl+C 会清空本次编曲并回音频主页 |
+| 退出 | 音频主页或合成器输入 `quit`，或按 Ctrl+C。应回到原桌面或终端，旧回滚仍可读。已保存音色跨模式保留，SW0 复位或重新上电后恢复默认 |
+
+无声时先检查 SW15、音响音量和接口，再观察 `play` 进度。音频主页本身静音，空白 DAW 需先写入音符。无需网线或主机服务。[音色参数与命令](../firmware/audio/README.md) · [DAW 编辑规则](../firmware/audio/simple-daw/README.md)
 
 ## 2 笔记本与网线
 
@@ -156,6 +172,7 @@ SW1 置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Viv
 | --- | --- |
 | 离线与文件 | □ 输入与回滚　□ 复制 `144`　□ 双端文件一致 |
 | 外设与编程 | □ 拨码与 LED 一致　□ 八位显示和小数点　□ 五键记录　□ `new greet` 和 `netboot greet`　□ `netboot panel` |
+| 音频 | □ 整曲进度与声音　□ SW15 静音　□ 保存及切换音色　□ DAW 循环与撤销　□ 两个入口退出恢复 |
 | 图形桌面 | □ `desktop` 右下角角色仅桌面可见　□ 4 回看已有应用记录　□ `files /notes` 新建并保存　□ 副本改名和删除确认　□ 媒体查看后返回列表 |
 | 流水线 | □ `trace demo` 显示 STALL　□ 右键观察 WB 转发　□ N 定位 FLUSH　□ `trace first` 后运行应用，Home 处 IF 为 `10000`　□ `trace last`、`netboot loop` 后 `trace` 可回看 |
 | CPU 性能 | □ `bench` 七行 PASS　停顿 ____ → ____　节省 ____ 周期　□ `top` 退出恢复 |

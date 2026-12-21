@@ -11,13 +11,13 @@ if {[current_project -quiet] eq ""} {
 }
 set_property target_language Verilog [current_project]
 set sources [glob [file join $project_dir board *.v]]
-foreach group {cpu soc keyboard vga net} {
+foreach group {cpu soc keyboard vga net audio} {
     lappend sources {*}[glob [file join $project_dir rtl $group *.v]]
 }
 foreach image {font.mem mascot.mem mascot_palette.mem} {
     lappend sources [file join $project_dir rtl vga $image]
 }
-foreach item {program.mem data.mem} {
+foreach item {program.mem data.mem audio_program.mem audio_data.mem} {
     lappend sources [file join $project_dir firmware $item]
 }
 set tests [glob [file join $project_dir sim *.v]]

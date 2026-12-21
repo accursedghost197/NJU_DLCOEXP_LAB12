@@ -19,7 +19,8 @@ static uint32_t cursor,seconds,link_status=3;
 unsigned char net_data[1201];
 unsigned net_length;
 static int result,overlay,aborted,running;
-static unsigned op;
+static unsigned op, studio;
+void music_open(void) { assert(overlay && !running); ++studio; }
 static char opened[256];
 int net_file_request(unsigned type,unsigned n) {
     assert(!op && n<=1200);
@@ -82,6 +83,7 @@ static void check(unsigned code,const char *s,unsigned n) {
 int main(void) {
     link_status=0;
     desktop_open(0,"");
+    key('a'); assert(studio==1);
     assert(screen==HOME_SCREEN && overlay && (cursor&VGA_MASCOT));
     key('f'); assert(!op && screen==FILES);
     key(ESC);

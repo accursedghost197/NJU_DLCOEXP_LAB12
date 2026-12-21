@@ -1,6 +1,10 @@
-# NJU DLCOEXP Lab 12 · FPGA 网络终端
+# NJU DLCOEXP Lab 12 · FPGA 网络终端与音频工作台
 
-在 **Nexys A7-100T** 上运行的五级流水线 RV32I 计算机。接入 USB 键盘和 VGA 显示器即可离线使用。用一根网线直连笔记本后，终端还可以读写本地文件、播放媒体、调用 Codex，以及下载并执行 C++ 程序。
+**Nexys A7-100T** 上的一套双核系统。25 MHz RV32I 主核运行终端、图形桌面和网络应用，50 MHz RV32IM 音频核负责实时合成。接入 USB 键盘和 VGA 显示器即可离线使用。用一根网线直连笔记本后，终端还可以读写本地文件、播放媒体、调用 Codex，以及下载并执行 C++ 程序。
+
+**离线音频工作台**　只需加载 [lab12_top.bit](build/lab12_top.bit)。终端输入 `audio` 或桌面按 A，接音箱，SW15 拨到 1。在 `audio>` 输入 `play` 播放内置曲目、`synth` 调音色、`daw` 编排 12 轨循环。退出后回到原界面。SW1 仍控制网络启动。[快速演示](docs/usage.md#离线音频工作台) · [整合设计](docs/audio.md)
+
+![从 FPGA 仿真 VGA 引脚采集的多轨播放器画面](build/audio.png)
 
 **M13 图形桌面与文件管理器**　键入 `desktop`，右下角显示离线角色壁纸。按方向键选应用，Enter 启动，Esc 返回。用 `files /notes` 直接打开共享文件夹，可以编辑、复制、移动、改名和确认删除。图形桌面离线可用，浏览文件需本版主机服务。[桌面操作与演示](docs/m13.md)
 
@@ -62,20 +66,21 @@
 | M9 自定义程序 | 创建、编辑、补全与运行目标 | 发现共享源码、交叉编译、缓存 | [从空白到执行](docs/m9.md) |
 | M10 板载外设 | 同步、消抖、按键记录、数码管扫描、寄存器权限 | 可选编译 panel 和自定义程序 | [外设与 SDK](docs/m10.md) |
 | M12 流水线回放 | 真实五级 PC、旁路、停顿、冲刷与访存写回，256 周期环形采样 | 无 | [追踪器](docs/m12.md) |
+| 音频 | RV32IM、22,050 Hz 采样、8 位 PWM、播放器、音色库和 12 轨 DAW | 无需主机 | [音频架构](docs/audio.md) |
 | M13 图形桌面 | 图块、透明角色图层、应用切换、文件窗口、快捷键和对话框 | 目录分页、文件事务、媒体解码 | [桌面与文件](docs/m13.md) |
 
 ### 工程导航
 
 - [board/](board/) 和 [lab12.xdc](lab12.xdc) 连接时钟、复位、键盘、VGA、网口与引脚。
 - [rtl/cpu/](rtl/cpu/) 和 [rtl/soc/](rtl/soc/) 实现处理器、存储器、计时器与应用加载器。[keyboard](rtl/keyboard/)、[vga](rtl/vga/) 和 [net](rtl/net/) 实现外设。
-- [firmware/main.c](firmware/main.c) 是命令入口。[firmware/](firmware/) 包含裸机驱动与随工程提交的 `program.mem`、`data.mem`。
+- [firmware/main.c](firmware/main.c) 是命令入口。[firmware/](firmware/) 包含裸机驱动与随工程提交的 `program.mem`、`data.mem`。独立音频核位于 [rtl/audio](rtl/audio/)，[音频固件](firmware/audio/) 生成 `audio_program.mem` 和 `audio_data.mem`。
 - [host/](host/) 包含笔记本端 Node.js 服务与测试。[apps/](apps/) 提供四个默认程序和 [SDK](apps/sdk/)。实际编译读取共享区的 `/src/目标名.cpp`，缺少文件时才从示例补齐。
 - [sim/](sim/) 提供键盘、以太网对端和整机自检。[build/](build/) 存放位流与仿真截图。[阶段路线图](docs/network-roadmap.md) 保留设计过程。
 
 <details>
 <summary>时钟、显存和 CPU 地址表</summary>
 
-板载 100 MHz 时钟分频得到 CPU 与 VGA 的 25 MHz 和 RMII 的 50 MHz。CPU 在下降沿推进流水线，存储器和外设在上升沿采样。终端每行显示 68 个正文字符，桌面使用全部 70 列。显存每行跨距 128 格，物理行 0–126 用于正文和回滚，第 127 行保存标题。
+板载 100 MHz 时钟分频得到主核与 VGA 的 25 MHz 和音频核与 RMII 的 50 MHz。两颗 CPU 在下降沿推进流水线，存储器和外设在上升沿采样。终端每行显示 68 个正文字符，桌面使用全部 70 列。显存每行跨距 128 格，物理行 0–126 用于正文和回滚，第 127 行保存标题。
 
 | 字节地址 | 用途 |
 | --- | --- |
@@ -100,17 +105,20 @@
 
 ```sh
 make -B -C host/tests check
+make -B -C firmware/audio test
 make -B -C firmware
 ```
 
-固件默认使用 `riscv64-unknown-elf-` 前缀，工具链需在 PATH 中，且提供 RV32I / ILP32 对应的 libgcc。使用其他前缀时可指定 `CROSS=riscv32-unknown-elf-`。在已配置 Vivado 的终端从仓库根目录执行以下命令。
+固件默认使用 `riscv64-unknown-elf-` 前缀，工具链需在 PATH 中，支持 RV32I、RV32IM 和 ILP32，并提供 RV32I 的 libgcc。使用其他前缀时可指定 `CROSS=riscv32-unknown-elf-`。在已配置 Vivado 的终端从仓库根目录执行以下命令。
 
 ```sh
 vivado -mode batch -source run_simulation.tcl
+vivado -mode batch -source run_cpu_test.tcl
+vivado -mode batch -source run_audio_sim.tcl
 vivado -mode batch -source build_board.tcl
 ```
 
-整机仿真的通过标志是 `PASS lab12_top_test`。构建完成时应出现 `LAB12_BITSTREAM_PASS`，并更新 `build/lab12_top.bit`。只改应用 C++ 源码时，在板端重新 `build` 和 `load` 即可。
+整机和音频仿真的通过标志分别为 `PASS lab12_top_test`、`RV32IM_PASS` 和 `PASS audio_top_test`。构建完成时应出现 `LAB12_BITSTREAM_PASS`，并更新 `build/lab12_top.bit`。只改应用 C++ 源码时，在板端重新 `build` 和 `load` 即可。
 
 <details>
 <summary>笔记本端回归命令</summary>
@@ -134,22 +142,23 @@ node host/tests/media_test.mjs --minute
 
 ## 验证范围
 
-**M12 / M13 复查**　`trace first` 从 `0x10000` 开始，桌面 Trace 入口保留已有采样。文件管理器向上跨页选中相邻文件，切换目录从首项开始，编辑和播放失败时显示原因。相较 `lab12-m13`，桌面角色及本轮修复合计增加 3 块 BRAM、46 个 LUT 和 15 个寄存器。
+**M12 / M13 复查**　`trace first` 从 `0x10000` 开始，桌面 Trace 入口保留已有采样。文件管理器向上跨页选中相邻文件，切换目录从首项开始，编辑和播放失败时显示原因。双核整合以 `lab12-m13.1` 为基础，保留主核的追踪窗口、桌面角色与文件管理功能。
 
-下表对应 `lab12-m13.1`。推荐使用同一提交中的位流与服务。可在 PowerShell 执行 `Get-FileHash build/lab12_top.bit` 核对 SHA-256。
+下表对应 `lab12-final`。推荐使用同一提交中的位流与服务。可在 PowerShell 执行 `Get-FileHash build/lab12_top.bit` 核对 SHA-256。
 
 ```text
-3BC7A6D308DE1CAA8833DEB92CDF17447D28E4660191CCD82AF0AF02BE3AF6C2
+66EAD622784B4CBC4D217E3013A5F7DD6FB9F288CA18B8C68F408D207CFBC3CB
 ```
 
-| 项目 | M13.1 结果 |
+| 项目 | 双核整合版结果 |
 | --- | --- |
-| 固件与主机 | 10 组 C 测试及 8 组 Node.js 测试通过，含文件冲突、删除确认、计数回绕及真实交叉编译 |
+| 固件与主机 | 10 组终端 C 测试、6 组音频 C 测试及 8 组 Node.js 测试通过，含文件冲突、删除确认、计数回绕及真实交叉编译 |
 | 本机回环 | 1,000 次回显全部收到，重试 0 次。60 秒视频在模拟换帧时钟下显示 1,200 帧 |
-| 外设与隔离 | 53 个引脚及电压标准与课程约束表一致。独立仿真检查 7 个可读端口、4 个可写端口和 13 种拒绝访问 |
+| 外设与隔离 | 81 个引脚及电压标准与课程约束表一致。独立仿真检查 7 个可读端口、4 个可写端口和 16 种拒绝访问，含音频通信端口 |
+| 音频仿真 | RV32M 乘除、PWM 节拍与占空比、PS/2、音色库、复位、DAW、双入口和退出静音。[测试条件与周期限制](docs/audio.md) |
 | 整机仿真 | XSim 覆盖角色像素与透明边界、图形桌面、目录请求、编辑器与终端切换、流水线采样、停顿、转发、冲刷、回放、无效取指标识、首尾窗口保留、面板与外设引脚、C++ 外设程序、自定义 C++ 入口、全部七个基准、面板刷新与恢复、补全、计算器、主题、键盘、VGA、网络、媒体、问答、应用启动和故障恢复 |
-| 布局布线 | 4,131 LUT、3,845 寄存器、75.5/135 BRAM、0 DSP。建立余量 +0.479 ns，保持余量 +0.034 ns |
+| 布局布线 | 6,659 LUT、5,599 寄存器、125/135 BRAM、4 DSP。建立余量 +0.479 ns，保持余量 +0.024 ns |
 | 时序检查 | 内部未约束端点 0，跨时钟域报告中 Unsafe 与 Unknown 均为 0 |
-| 现场待验 | 实板桌面、图形文件操作、回放、开关、按键、LED 与数码管，`bench pipe` 与 `top`，物理链路、实际帧率与往返时间、键盘和显示器兼容性、板端 Agent 读写、拔线执行 |
+| 现场待验 | 实际音量、长曲节拍、12 轨密集演奏与编辑时的音质、实板桌面、图形文件操作、回放、开关、按键、LED 与数码管，`bench pipe` 与 `top`，物理链路、实际帧率与往返时间、键盘和显示器兼容性、板端 Agent 读写、拔线执行 |
 
 [按手册逐项验收并记录实板数据](docs/usage.md)
