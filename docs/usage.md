@@ -18,7 +18,7 @@ SW1、SW15 先置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线
 | `sysinfo`、`theme dark\|amber\|green` | 显示系统和链路信息，切换默认、琥珀、绿色主题 |
 | `hello`、`time` | `Hello World!`、复位后的运行秒数 |
 | `fib N` | N 取 0–47。`fib 12` 得 `144`，`fib 48` 给出用法 |
-| `desktop` | 方向键或 Tab 选图标，Enter 打开。1 文件，2 终端，3 性能，4 回放最新流水线记录（无记录时演示），5 外设，6 彩条，A 音频。Esc 返回，T 回终端 |
+| `desktop` | 方向键选图标，Tab 顺选，Shift+Tab 逆选，Enter 打开。1 文件，2 终端，3 性能，4 回放最新流水线记录（无记录时演示），5 外设，6 彩条，7 或 A 音频。Esc 返回，T 回终端 |
 | `trace demo`、`trace` | 离线演示或回看最近一次应用。方向键单周期，PgUp / PgDn 翻页，Home / End 首尾，N / P 定位停顿或冲刷，空格播放或暂停，Esc / Ctrl+C 返回 |
 | `trace first`、`trace last`、`trace clear` | 选择以后应用开头或结尾的 256 个周期，默认结尾。clear 清除记录。[操作示例](m12.md) |
 | `bench` | 运行全部基准，检查七行 PASS。可单测 `fib`、`sort`、`matrix`、`crc`、`copy`、`pipe`，如 `bench sort` |
@@ -47,17 +47,17 @@ SW1、SW15 先置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线
 
 ### 离线音频工作台
 
-耳机或有源音箱接开发板的 3.5 mm 音频输出，先调低外部音量。终端输入 `audio`，或在桌面主页按 A，看到 `audio>` 后将 **SW15 拨到 1**。拨回 0 可静音，曲目继续推进。离开音频界面后功放会自动关闭。SW1 始终留给网络启动。
+耳机或有源音箱接开发板的 3.5 mm 音频输出，先调低外部音量。终端输入 `audio`，或在桌面主页按 7 或 A，看到 `audio>` 后将 **SW15 拨到 1**。拨回 0 可静音，曲目继续推进。离开音频界面后功放会自动关闭。SW1 始终留给网络启动。
 
 | 在哪里操作 | 输入与预期 |
 | --- | --- |
-| `audio>` | `play` 从头播放内置多轨曲目 Brainiac Maniac，约 2 分 03 秒，播完回音频主页。Ctrl+C 提前退出。普通终端的 `play FILE` 仍播放网络视频或 GIF |
+| `audio>` | `play` 从头播放内置多轨曲目 Brainiac Maniac，约 2 分 03 秒，播完回音频主页。Esc 停播回音频主页，Ctrl+C 直接退出工作台。普通终端的 `play FILE` 仍播放网络视频或 GIF |
 | `audio>` | `synth` 循环旋律。试 `set vol 100`、`adjust vol -10`、`save labtone`，在下一音符听音量变化。已命名音色用 `save` 覆盖，`new` 建立新音色 |
-| 合成器 | `view fx`、`view wave`、`view env`、`view lfo`、`view bank` 切换页面。BANK 页用 ↑↓ 选中，Enter 切换，Esc 返回。未保存修改需先保存才能换音色 |
+| 合成器 | `view fx`、`view wave`、`view env`、`view lfo`、`view bank` 切换页面。BANK 页用 ↑↓ 选中，Enter 切换，Esc 返回。参数页按 Esc 回音频主页。未保存的音色会阻止返回或换音色，先 `save`，或用 `quit` 放弃并退出 |
 | `audio>` | `daw` 打开 12 轨循环工作台。依次输入 `new organ`、`enter 0`、`set 0 4 c4`、`many 4 2 2 6 e4 g4 c5`，检查卷帘中的音符和循环声。音符在播放指针经过时发声 |
 | DAW 轨道 | `set 起点 长度 音高`、`many 起点 长度 间隔 [次数] 音高...`，时间按十六分音符计，起点 0–127。`undo` 撤销最近一次编辑，`bar N`、`next`、`prev`、`up`、`down` 移动视图。`back` 或 Esc 退回总览 |
 | DAW 总览 | `new [音色]`、`tone 轨号 音色`、`del 轨号`、`bpm 40..300`、`enter 轨号`。总览 `quit` 或 DAW 任意页 Ctrl+C 会清空本次编曲并回音频主页 |
-| 退出 | 音频主页或合成器输入 `quit`，或按 Ctrl+C。应回到原桌面或终端，旧回滚仍可读。已保存音色跨模式保留，SW0 复位或重新上电后恢复默认 |
+| 退出 | 音频主页按 Esc。也可在音频主页或合成器输入 `quit`，或按 Ctrl+C。应回到原桌面或终端，旧回滚仍可读。已保存音色跨模式保留，SW0 复位或重新上电后恢复默认 |
 
 无声时先检查 SW15、音响音量和接口，再观察 `play` 进度。音频主页本身静音，空白 DAW 需先写入音符。无需网线或主机服务。[音色参数与命令](../firmware/audio/README.md) · [DAW 编辑规则](../firmware/audio/simple-daw/README.md)
 

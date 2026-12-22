@@ -84,6 +84,12 @@ int main(void) {
     link_status=0;
     desktop_open(0,"");
     key('a'); assert(studio==1);
+    key(SHIFT|'\t'); assert(app==6);
+    key('\r'); assert(studio==2 && overlay);
+    key('\t'); assert(app==0);
+    key('7'); assert(studio==3);
+    key(CTRL|'f'); assert(screen==HOME_SCREEN);
+    key(CTRL|'t');
     assert(screen==HOME_SCREEN && overlay && (cursor&VGA_MASCOT));
     key('f'); assert(!op && screen==FILES);
     key(ESC);

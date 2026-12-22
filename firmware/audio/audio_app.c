@@ -155,7 +155,7 @@ static const char g_play_art[7][48] = {
 static const char *const g_cmd_line =
     "  CMDS: set/adjust <p> <v> | view <page> | new | save [name] | quit";
 static const char *const g_exit_hint =
-    "  quit or Ctrl+C: leave audio and discard unsaved changes";
+    "  Esc: audio home   quit / Ctrl+C: exit and discard changes";
 static const char *const g_pages[5] = { "FX", "WAVE", "ENV", "LFO", "BANK" };
 static const char *const g_page_cmd[5] = { "fx", "wave", "env", "lfo", "bank" };
 
@@ -454,7 +454,7 @@ static void format_home_row(AudioApp *a, unsigned row, char *b)
     case 20u: row_text(b, 2u, "synth    Loop one melody and reshape its sound without stopping."); break;
     case 22u: row_text(b, 2u, "daw      Build looping tracks in a two-level piano-roll TUI."); break;
     case 24u: row_text(b, 2u, "quit     Return to the terminal or desktop."); break;
-    case 26u: row_text(b, 2u, "CMDS: play | synth | daw | quit    SW15: sound    Ctrl+C: exit"); break;
+    case 26u: row_text(b, 2u, "CMDS: play | synth | daw | quit    SW15: sound    Esc: exit"); break;
     case 29u: break;
     case 27u:
         row_text(b, 1u, " audio> ");
@@ -494,7 +494,7 @@ static void format_player_row(AudioApp *a, unsigned row, char *b)
         break;
     }
     case 23u: put_rule(b); break;
-    case 24u: row_text(b, 2u, "Ctrl+C     Return to the terminal or desktop"); break;
+    case 24u: row_text(b, 2u, "Esc   Audio home      Ctrl+C   Terminal or desktop"); break;
     case 25u: row_text(b, 2u, "Auto       return to audio HOME after the final sample"); break;
     case 27u: row_center(b, "P L A Y I N G"); break;
     default: break;
@@ -668,7 +668,7 @@ static uint8_t format_row(AudioApp *a, unsigned row, char *b)
     return (uint8_t)style;
 }
 
-static void ui_put_next(AudioApp *a, const AudioPlatform *p)
+static void ui_flush_step(AudioApp *a, const AudioPlatform *p)
 {
     unsigned r;
     /* 绝大多数音频帧没有新画面。不要为四次空刷新各扫描 30 个脏标志：
@@ -688,8 +688,13 @@ static void ui_put_next(AudioApp *a, const AudioPlatform *p)
         a->active_col = 0u;
     }
     r = (unsigned)a->active_row;
-    p->put_cell(r, a->active_col, (char)a->screen[r][a->active_col], a->style[r]);
-    a->active_col++;
+    /* Batch adjacent cells, leaving the next row's formatting for the next step. */
+    unsigned col = a->active_col;
+    unsigned end = col + UI_CELLS_PER_STEP;
+    if (end > SCREEN_COLS) end = SCREEN_COLS;
+    for (; col < end; ++col)
+        p->put_cell(r, col, (char)a->screen[r][col], a->style[r]);
+    a->active_col = col;
     if (a->active_col >= SCREEN_COLS) a->active_row = -1;
 }
 
@@ -1122,11 +1127,17 @@ static void bank_move(AudioApp *a, int delta)
 {
     unsigned total = asy_bank_entry_count();
     if (!total) return;
+    unsigned old=a->bank_sel, scroll=a->bank_scroll;
     if (delta > 0) a->bank_sel = a->bank_sel + 1u < total ? a->bank_sel + 1u : 0u;
     else a->bank_sel = a->bank_sel ? a->bank_sel - 1u : total - 1u;
     if (a->bank_sel < a->bank_scroll) a->bank_scroll = a->bank_sel;
     else if (a->bank_sel >= a->bank_scroll + BANK_WINDOW) a->bank_scroll = a->bank_sel + 1u - BANK_WINDOW;
-    mark_all(a);
+    if (scroll != a->bank_scroll) {
+        for (unsigned i=0; i<BANK_WINDOW; ++i) mark_row(a,6u+i);
+    } else {
+        mark_row(a,6u+old-scroll);
+        mark_row(a,6u+a->bank_sel-scroll);
+    }
 }
 
 static void bank_enter_key(AudioApp *a)
@@ -1222,6 +1233,15 @@ static void home_key(AudioApp *a, int key)
 
 static void handle_key(AudioApp *a, int key)
 {
+    if (key == KEY_ESC) {
+        if (a->mode == M_HOME) { a->exit_req=1; return; }
+        if (a->mode == M_PLAYER || (a->mode == M_SYNTH && a->page != P_BANK)) {
+            if (a->mode == M_SYNTH && asy_tone_dirty())
+                set_output(a,S_ERROR,"Save first or use quit to discard changes");
+            else a->home_req=1;
+            return;
+        }
+    }
     if (a->mode == M_HOME) home_key(a, key);
     else if (a->mode == M_PLAYER) {
         if (key == KEY_CTRL_C) a->exit_req = 1u;
@@ -1315,7 +1335,6 @@ void audio_app_run(const AudioPlatform *platform)
     a->dirty_rows = SCREEN_ROWS;
     for (;;) {
         Frame f;
-        unsigned k;
         int key;
         /* 进入播放器时先备好整屏：此时 PWM 仍保持 HOME 的中点静音，不丢样本。 */
         if (a->mode == M_PLAYER && a->player_paint) paint_player_now(a, platform);
@@ -1325,14 +1344,14 @@ void audio_app_run(const AudioPlatform *platform)
         key = platform->poll_key();
         if (key >= 0) handle_key(a, key);
         if (!a->exit_req && !a->home_req) {
-            for (k = 0u; k < UI_CELLS_PER_STEP; k++) ui_put_next(a, platform);
+            ui_flush_step(a, platform);
             sync_cursor(a, platform);
             while (!platform->ready()) {
                 if (a->exit_req || a->home_req) continue;
                 key = platform->poll_key();
                 if (key >= 0) handle_key(a, key);
                 if (!a->exit_req && !a->home_req) {
-                    for (k = 0u; k < UI_CELLS_PER_STEP; k++) ui_put_next(a, platform);
+                    ui_flush_step(a, platform);
                     sync_cursor(a, platform);
                 }
             }
@@ -1349,7 +1368,7 @@ void audio_app_run(const AudioPlatform *platform)
         if (a->home_req) {
             /* DAW quit / Ctrl+C returns to audio HOME, not to the terminal. */
             park_audio_output(platform, f.sample);
-            daw_reset();
+            if (a->mode == M_DAW_OVERVIEW || a->mode == M_DAW_TRACK) daw_reset();
             finish_to_home(a);
             continue;
         }

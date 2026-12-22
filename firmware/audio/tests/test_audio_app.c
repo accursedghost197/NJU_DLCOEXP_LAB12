@@ -34,7 +34,7 @@ static unsigned char samples[TEST_MAX_SAMPLES];
 static unsigned sample_count;
 static unsigned char hw_pending = 128u; /* 模拟 RTL audio_mmio 最后写入的样本 */
 static unsigned cursor_row, cursor_col, cursor_visible;
-static unsigned long ui_calls;
+static unsigned long ui_calls, snap_cells[MAX_SNAPS];
 static int failed;
 
 #define CK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failed++; } } while (0)
@@ -74,6 +74,7 @@ static void snapshot_take(unsigned id)
 {
     unsigned r, c;
     captured[id] = 1;
+    snap_cells[id] = ui_calls;
     for (r = 0; r < 30u; r++) for (c = 0; c < 70u; c++) snaps[id][r][c] = screen[r][c];
     snap_cr[id] = cursor_row; snap_cc[id] = cursor_col; snap_cv[id] = cursor_visible;
 }
@@ -300,14 +301,14 @@ int main(void)
 
     CK(captured[0]); HAS(0, "A U D I O   W O R K B E N C H"); HAS(0, "CMDS: play | synth"); HAS(0, "play"); HAS(0, "synth");
     HAS(0, "quit     Return to the terminal or desktop.");
-    HAS(0, "CMDS: play | synth | daw | quit    SW15: sound    Ctrl+C: exit");
+    HAS(0, "CMDS: play | synth | daw | quit    SW15: sound    Esc: exit");
     CK(!has_snap(0, "BRAINIAC")); CK(!has_snap(0, "NOTES")); CK(!has_snap(0, "Notes"));
     ROW(0, 0, "+-----"); ROW(0, 29, "+-----");
     CK(snap_cr[0] == 27u && snap_cc[0] == 9u && snap_cv[0] == 1u);
     CK(snap_cr[1] == 27u && snap_cc[1] == 7u && snap_cv[1] == 1u);
 
     HAS(1, "SYNTH / FX"); HAS(1, "12.00 s"); HAS(1, "CMDS: set/adjust"); FIELD(1, 7, 20, 8, "160"); FIELD(1, 8, 20, 8, "1");
-    ROW(1, 2, "quit or Ctrl+C: leave audio and discard unsaved changes");
+    ROW(1, 2, "Esc: audio home   quit / Ctrl+C: exit and discard changes");
     FIELD(1, 9, 20, 8, "50"); FIELD(1, 13, 20, 8, "1"); FIELD(1, 14, 20, 8, "12");
     CK(captured[2]); FIELD(2, 8, 20, 8, "1"); HAS(2, "ERR: delay_sounds out of range");
     CK(captured[3]); FIELD(3, 8, 20, 8, "4"); HAS(3, "OK: delay_sounds 1 -> 4 (live)");
@@ -328,6 +329,8 @@ int main(void)
     HAS(12, "(unnamed)"); ROW(12, 27, "bank> UP/DOWN");
 
     CK(captured[13]); ROW(13, 6 + 14, ">");
+    CK(snap_cells[13] - snap_cells[12] == 2u * 70u); /* highlight only */
+    CK(snap_cells[29] - snap_cells[28] == 16u * 70u); /* scroll */
     CK(captured[14]); HAS(14, "ERR: save current tone first");
     CK(captured[15]); HAS(15, "SYNTH / LFO");
     CK(captured[16]); HAS(16, "OK: saved as MyLead"); CK(asy_tone_draft() == 0);
@@ -493,7 +496,7 @@ int main(void)
         CK(next_event == residual_idx);
         next_event = event_count;
         HAS(0, "SYNTH / FX");
-        ROW(0, 2, "quit or Ctrl+C: leave audio and discard unsaved changes");
+        ROW(0, 2, "Esc: audio home   quit / Ctrl+C: exit and discard changes");
         ROW(0, 27, "cmd> set vol 12");
         CK(!has_snap(0, "OK: vol")); /* command never executed */
         CK(snap_cr[0] == 27u && snap_cc[0] == 17u && snap_cv[0] == 1u);
@@ -545,7 +548,7 @@ int main(void)
         ROW(0, 1, "SYNTH / WAVE"); HAS(0, "OK: vol ");
         snprintf(origbuf, sizeof origbuf, "%u", new_vol);
         FIELD(0, 8, 20, 8, origbuf);
-        ROW(0, 2, "quit or Ctrl+C: leave audio and discard unsaved changes");
+        ROW(0, 2, "Esc: audio home   quit / Ctrl+C: exit and discard changes");
         CK(asy_tone_get(ASY_TONE_VOL, &seen_vol) == ASY_OK && (unsigned)seen_vol == new_vol);
         CK(asy_tone_dirty() != 0); /* work copy only; quit never saves it */
         printf("synth quit: unsaved vol %d -> %u, Enter frame %u, delivered=%u, returned frame %u\n",
@@ -572,7 +575,7 @@ int main(void)
         HAS(0, "A U D I O   W O R K B E N C H"); HAS(0, "CMDS: play | synth | daw | quit");
         CK(!has_snap(0, "SYNTH /")); CK(!has_snap(0, "OK: vol")); CK(!has_snap(0, "cmd>"));
         CK(snap_cv[0] == 1u && snap_cr[0] == 27u && snap_cc[0] == 9u);
-        ROW(1, 1, "SYNTH / FX"); ROW(1, 2, "quit or Ctrl+C: leave audio and discard unsaved changes");
+        ROW(1, 1, "SYNTH / FX"); ROW(1, 2, "Esc: audio home   quit / Ctrl+C: exit and discard changes");
         ROW(2, 1, "SYNTH / WAVE"); HAS(2, "OK: view page");
         snprintf(origbuf, sizeof origbuf, "%d", (int)orig_vol);
         FIELD(2, 8, 20, 8, origbuf);
@@ -630,6 +633,31 @@ int main(void)
         printf("full pass: %u samples, entered frame %u, auto HOME frame %u, HOME Ctrl+C returned frame %u\n",
                len, te2, home_first, frame_count);
     }
+
+    reset_host(0);
+    type_cmd("synth");
+    wait_capture(0,600);
+    type_cmd("set vol 93");
+    wait_capture(1,600);
+    key_at(script_t++,27);
+    wait_capture(2,600);
+    key_at(script_t++,3);
+    audio_app_run(&platform);
+    freeze_snaps();
+    HAS(2,"Save first or use quit to discard changes");
+    CK(hw_pending==128u);
+
+    reset_host(0);
+    type_cmd("synth");
+    wait_capture(0,600);
+    key_at(script_t++,27);
+    wait_capture(1,600);
+    key_at(script_t++,27);
+    key_at(script_t+500u,3);
+    audio_app_run(&platform);
+    freeze_snaps();
+    HAS(1,"A U D I O   W O R K B E N C H");
+    CK(hw_pending==128u && next_event==event_count-1);
 
     if (failed) {
         unsigned id;

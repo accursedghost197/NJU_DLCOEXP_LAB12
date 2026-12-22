@@ -124,7 +124,7 @@ export function filesystem(directory = share) {
     requireThat(entry.stat.size <= limit, 'LIMIT '+limit+' BYTES')
     const data = fs.readFileSync(entry.file)
     requireThat(data.length<=limit && text(data), 'ASCII TEXT ONLY')
-    return {data:Buffer.from(data.toString('ascii').replace(/\r\n?/g,'\n')), ver:version(data)}
+    return {raw:data, data:Buffer.from(data.toString('ascii').replace(/\r\n?/g,'\n')), ver:version(data)}
   }
 
   // Shared by the editor and the agent. Never replace an unread version.
@@ -230,11 +230,9 @@ export function filesystem(directory = share) {
         for (const change of pending.values()) {
           const entry=resolve(change.raw,true,false,{dirs,validated:collect})
           if (change.dir) continue
-          requireThat(inspect(entry,limit).ver.equals(change.ver),'CONFLICT')
-          if (entry.stat) {
-            change.original=fs.readFileSync(entry.file)
-            requireThat(version(change.original).equals(change.ver),'CONFLICT')
-          }
+          const snapshot=inspect(entry,limit)
+          requireThat(snapshot.ver.equals(change.ver),'CONFLICT')
+          if (entry.stat) change.original=snapshot.raw
         }
         for (const change of pending.values()) {
           const {raw,dir,data,ver,file}=change
@@ -304,11 +302,13 @@ export function filesystem(directory = share) {
     return Buffer.concat([head,body])
   }
 
-  function entries(entry,dirs=false) {
+  const collator=new Intl.Collator('en')
+  function entries(entry,dirs=false,foldersFirst=false) {
     requireThat(entry.stat.isDirectory(),'NOT A DIRECTORY')
     return fs.readdirSync(entry.file,{withFileTypes:true})
       .filter(d=>safeName(d.name) && (d.isDirectory() || (!dirs && d.isFile())))
-      .sort((a,b)=>a.name.localeCompare(b.name,'en'))
+      .sort((a,b)=>(foldersFirst && Number(b.isDirectory())-Number(a.isDirectory())) ||
+                   collator.compare(a.name,b.name))
       .map(d=>nameFor(d.name)+(d.isDirectory()?'/':''))
   }
   function complete(b) {
@@ -368,7 +368,7 @@ export function filesystem(directory = share) {
     if (type===DIRECTORY) {
       requireThat(b.length>4)
       const start=b.readUInt32BE(0), dir=resolve(b.subarray(4))
-      const names=entries(dir).sort((a,b)=>Number(b.endsWith('/'))-Number(a.endsWith('/')))
+      const names=entries(dir,false,true)
       const head=Buffer.alloc(4)
       head.writeUInt32BE(names.length)
       return Buffer.concat([head,Buffer.from(dir.normalized+'\n'+names.slice(start,start+14).join('\n'))])

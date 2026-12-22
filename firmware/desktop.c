@@ -88,11 +88,12 @@ static void wallpaper_draw(void) {
         for (unsigned x=0;x<70;++x) TEXT_CELLS[(y<<7)+x]=wallpaper[y][x];
 }
 static void card(unsigned i) {
-    static const char *const labels[]={"Files","Terminal","Monitor","Trace","Devices","Display"};
-    static const unsigned char colors[]={GOLD,MINT,CORAL,ICE,LILAC,GOLD};
-    unsigned x=3+14*(i&1),y=4+7*(i>>1),bg=i==app?MINT:NIGHT;
+    static const char *const labels[]={"Files","Terminal","Monitor","Trace","Devices","Display","Audio"};
+    static const unsigned char colors[]={GOLD,MINT,CORAL,ICE,LILAC,GOLD,MINT};
+    unsigned x=i==6?30:3+14*(i&1),y=i==6?4:4+7*(i>>1),bg=i==app?MINT:NIGHT;
     fill(x+1,y+1,12,6,SHADOW);
     fill(x,y,12,6,bg);
+    cell(x+1,y,'1'+i,i==app?NIGHT:colors[i],bg);
     for (unsigned j=0;j<8;++j)
         cell(x+4+(j&3),y+1+(j>>2),icons[i][j],i==app?NIGHT:colors[i],bg);
     label(x+(12-len(labels[i]))/2,y+4,labels[i],i==app?NIGHT:WHITE,bg);
@@ -101,10 +102,10 @@ static void home(void) {
     screen=HOME_SCREEN;
     wallpaper_draw();
     label(3,2,"  APPLICATIONS  ",WHITE,PLUM);
-    for (unsigned i=0;i<6;++i) card(i);
+    for (unsigned i=0;i<7;++i) card(i);
     fill(0,27,70,2,NIGHT);
     label(3,27,"Arrows / Tab   Select        Enter   Launch        Esc   Terminal",MINT,NIGHT);
-    label(3,28,"F   Files       A   Audio       T   Terminal       1 - 6   Launch",ICE,NIGHT);
+    label(3,28,"F   Files       A   Audio       T   Terminal       1 - 7   Launch",ICE,NIGHT);
     VGA_CURSOR=VGA_ENABLED|VGA_HIDE_CURSOR|VGA_MASCOT;
 }
 static void message(const char *s) {
@@ -120,6 +121,7 @@ static void row(unsigned i) {
     label(4,y,types[i]==FOLDER?"[+]":" - ",fg,bg);
     for (unsigned j=0;names[i][j] && j<47;++j)
         cell(9+j,y,names[i][j],selected==i?NIGHT:WHITE,bg);
+    if (len(names[i])>47) label(56,y,"...",fg,bg);
     label(59,y,tags[types[i]],fg,bg);
 }
 static void detail(void) {
@@ -199,6 +201,7 @@ static void open_file(unsigned type) {
     else fs_command("edit",path);
 }
 static void launch(void) {
+    if (app==6) { music_open(); return; }
     if (!app) { files(); return; }
     if (app==1) { leave(); return; }
     restore(); child=1;
@@ -229,7 +232,7 @@ static void prompt(void) {
     fill(2,10,66,5,SHADOW);
     fill(1,9,66,5,NIGHT);
     label(3,10,titles[dialog],dialog==CONFIRM?CORAL:MINT,NIGHT);
-    if (dialog!=CONFIRM) label(40,10,"Enter apply   Esc cancel",ICE,NIGHT);
+    if (dialog!=CONFIRM) label(26,10,"Ctrl+A clear   Enter OK   Esc cancel",ICE,NIGHT);
     label(3,12,input,WHITE,NIGHT);
     if (dialog!=CONFIRM) cell(3+used,12,'_',MINT,NIGHT);
 }
@@ -349,17 +352,22 @@ int desktop_key(unsigned event) {
     }
     unsigned k=event&255,ch=k|32,old=app;
     if (screen==FILES) manage(k,ch,event&CTRL);
-    else if (k==ESC || ch=='t' || ((event&CTRL) && ch=='c')) leave();
-    else if (ch=='a' && !(event&CTRL)) music_open();
-    else if (k=='\r' || ch=='f' || (k>='1' && k<='6')) {
+    else if (k==ESC || (!(event&CTRL) && ch=='t') || ((event&CTRL) && ch=='c')) leave();
+    else if ((ch=='a' || k=='7') && !(event&CTRL)) music_open();
+    else if (!(event&CTRL) && (k=='\r' || ch=='f' || (k>='1' && k<='6'))) {
         if (ch=='f') app=0;
         else if (k!='\r') app=k-'1';
         launch();
     } else {
-        if (k==LEFT || k==RIGHT) app^=1;
+        if (k==LEFT || k==RIGHT) {
+            if (app==6) app=k==LEFT?1:0;
+            else if ((app==1 && k==RIGHT) || (!app && k==LEFT)) app=6;
+            else app^=1;
+        }
+        else if (app==6 && (k==UP || k==DOWN)) app=k==UP?5:3;
         else if (k==UP) app=(app+4)%6;
         else if (k==DOWN) app=(app+2)%6;
-        else if (k=='\t') app=(app+1)%6;
+        else if (k=='\t') app=(app+((event&SHIFT)?6:1))%7;
         else return 1;
         card(old); card(app);
     }

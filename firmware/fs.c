@@ -221,8 +221,9 @@ static unsigned row_end(unsigned r) {
 }
 static void render(void) {
     unsigned r=0, cursor_row=0, top=0;
-    while (next_row(r)<=pos) {
-        r=next_row(r);
+    unsigned next;
+    while ((next=next_row(r))<=pos) {
+        r=next;
         if (++cursor_row>=HEIGHT) top=next_row(top);
     }
     if (r<first_row || row_start(first_row)!=first_row) first_row=r;
@@ -231,6 +232,7 @@ static void render(void) {
     unsigned lo=pos<anchor ? pos:anchor, hi=pos>anchor ? pos:anchor;
     for (unsigned y=0;y<HEIGHT;++y) {
         unsigned base=y<<7, i=0;
+        TEXT_CELLS[base]=TEXT_CELLS[base+WIDTH+1]=' ';
         if (at==r) VGA_CURSOR=VGA_ENABLED|base|(1+pos-r);
         while (at+i<length && i<WIDTH && doc[at+i]!='\n') {
             unsigned c=doc[at+i]=='\t' ? ' ':(byte)doc[at+i];
@@ -244,6 +246,7 @@ static void render(void) {
     }
     const char *label=dirty ? "* Ctrl+S save  Esc close   ":"  Ctrl+S save  Esc close   ";
     unsigned ix=0;
+    TEXT_CELLS[28<<7]=TEXT_CELLS[(28<<7)+WIDTH+1]=32;
     for (unsigned i=0;i<WIDTH;++i) {
         char ch=*label ? *label++ : path[ix] ? path[ix++]:' ';
         TEXT_CELLS[(28<<7)+1+i]=(PROMPT<<8)|ch;
@@ -346,15 +349,23 @@ static void file_key(unsigned event) {
     case HOME: p=(event&CTRL) ? 0:row_start(pos); break;
     case END: p=(event&CTRL) ? length:row_end(row_start(pos)); break;
     case UP: case DOWN: case KEY_PAGE_UP: case KEY_PAGE_DOWN: {
-        unsigned r=row_start(p), col=p-r;
+        // Keep one page of line starts. Page Up scans the prefix once.
+        unsigned rows[HEIGHT+1], line=0, r=0, next;
+        rows[0]=0;
+        while ((next=next_row(r))<=p) {
+            r=next;
+            rows[++line%(HEIGHT+1)]=r;
+        }
+        unsigned col=p-r;
         unsigned count=k==UP || k==DOWN ? 1:HEIGHT;
         while (count--) {
             if (k==UP || k==KEY_PAGE_UP) {
                 if (!r) break;
-                r=row_start(r-1);
+                r=rows[--line%(HEIGHT+1)];
             } else {
-                if (next_row(r)>length) break;
-                r=next_row(r);
+                next=next_row(r);
+                if (next>length) break;
+                r=next;
             }
         }
         p=r+col;

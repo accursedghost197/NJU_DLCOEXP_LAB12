@@ -84,6 +84,8 @@ try {
     assert.throws(()=>conflicted.apply(),/CONFLICT/)
     assert.equal(fs.existsSync(out),false)
     assert.equal(fs.readFileSync(seed,'ascii'),'external')
+    // The editor normalizes CRLF but rollback must retain the original bytes.
+    fs.writeFileSync(seed,'external\r\nsecond line\r\n')
     const failed=files.agent()
     failed.invoke('read_text',{path:'seed.txt'})
     failed.invoke('write_text',{path:'seed.txt',text:'modified'})
@@ -94,7 +96,7 @@ try {
       fs.linkSync=()=>{throw Error('disk error')}
       assert.throws(()=>failed.apply(),/disk error/)
     } finally { fs.linkSync=link }
-    assert.equal(fs.readFileSync(seed,'ascii'),'external')
+    assert.equal(fs.readFileSync(seed,'ascii'),'external\r\nsecond line\r\n')
     assert.equal(fs.existsSync(out),false)
     fs.linkSync(seed,out)
     assert.throws(()=>files.agent().invoke('read_text',{path:'out.txt'}),/DENIED/)

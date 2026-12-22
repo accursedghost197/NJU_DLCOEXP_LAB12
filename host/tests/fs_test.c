@@ -57,7 +57,11 @@ int main(void) {
     byte starter[24]={0};
     response(starter,24,1);
     assert(editing);
-    key('x'); key(CTRL|'s');
+    for (unsigned y=0;y<29;y++) text.cell[y*128]=text.cell[y*128+69]=0xffff;
+    key('x');
+    for (unsigned y=0;y<29;y++)
+        assert(text.cell[y*128]==' ' && text.cell[y*128+69]==' ');
+    key(CTRL|'s');
     assert(kind==BEGIN && !memcmp(net_data+22,"/src/lab-9.cpp",14));
     key(ESC); key(ESC); key(ESC);
     assert(!fs_busy());
@@ -111,6 +115,10 @@ int main(void) {
     response(page,920,1);
     key(CTRL|END); key('w'); check_title("Limit: 2048 bytes");
     assert(length==2048 && pos==2048);
+    unsigned earlier=row_start(pos);
+    for (unsigned i=0;i<HEIGHT && earlier;i++) earlier=row_start(earlier-1);
+    key(KEY_PAGE_UP); assert(row_start(pos)==earlier);
+    key(CTRL|END);
     key(CTRL|'a'); key(CTRL|'x');
     assert(length==2048);
     key(ESC); key('\b'); key('p'); key(CTRL|'s');

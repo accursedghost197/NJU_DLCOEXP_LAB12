@@ -2,7 +2,7 @@
 
 **Nexys A7-100T** 上的一套双核系统。25 MHz RV32I 主核运行终端、图形桌面和网络应用，50 MHz RV32IM 音频核负责实时合成。接入 USB 键盘和 VGA 显示器即可离线使用。用一根网线直连笔记本后，终端还可以读写本地文件、播放媒体、调用 Codex，以及下载并执行 C++ 程序。
 
-**离线音频工作台**　只需加载 [lab12_top.bit](build/lab12_top.bit)。终端输入 `audio` 或桌面按 A，接音箱，SW15 拨到 1。在 `audio>` 输入 `play` 播放内置曲目、`synth` 调音色、`daw` 编排 12 轨循环。退出后回到原界面。SW1 仍控制网络启动。[快速演示](docs/usage.md#离线音频工作台) · [整合设计](docs/audio.md)
+**离线音频工作台**　只需加载 [lab12_top.bit](build/lab12_top.bit)。终端输入 `audio` 或桌面按 7 / A，接音箱，SW15 拨到 1。在 `audio>` 输入 `play` 播放内置曲目、`synth` 调音色、`daw` 编排 12 轨循环。退出后回到原界面。SW1 仍控制网络启动。[快速演示](docs/usage.md#离线音频工作台) · [整合设计](docs/audio.md)
 
 ![从 FPGA 仿真 VGA 引脚采集的多轨播放器画面](build/audio.png)
 
@@ -144,10 +144,10 @@ node host/tests/media_test.mjs --minute
 
 **M12 / M13 复查**　`trace first` 从 `0x10000` 开始，桌面 Trace 入口保留已有采样。文件管理器向上跨页选中相邻文件，切换目录从首项开始，编辑和播放失败时显示原因。双核整合以 `lab12-m13.1` 为基础，保留主核的追踪窗口、桌面角色与文件管理功能。
 
-下表对应 `lab12-final`。推荐使用同一提交中的位流与服务。可在 PowerShell 执行 `Get-FileHash build/lab12_top.bit` 核对 SHA-256。
+下表对应 `lab12-final.1`。[整合版审查与修复记录](docs/final-review.md) 包含界面变化、性能对比与实板复测步骤。推荐使用同一提交中的位流与服务。可在 PowerShell 执行 `Get-FileHash build/lab12_top.bit` 核对 SHA-256。
 
 ```text
-66EAD622784B4CBC4D217E3013A5F7DD6FB9F288CA18B8C68F408D207CFBC3CB
+9DBC68B072AF999D8066A35A2A9CC3BAF187A1DEAFE56ABB6605F8EA87E4F7D4
 ```
 
 | 项目 | 双核整合版结果 |
