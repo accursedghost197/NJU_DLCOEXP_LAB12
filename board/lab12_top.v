@@ -61,11 +61,16 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
     wire [31:0] boot_pc, loader_read, code_read;
     wire io_allowed, invalid_fetch, first_fetch;
     wire [31:0] io_read;
+    wire [15:0] panel_leds,level_leds;
+    wire player,sample_token;
+    wire [7:0] pcm;
+    reg [15:0] elapsed;
+    assign LED=player ? level_leds : panel_leds;
     board_io #(.MS(TIMER_HZ/1000)) panel(
         .clk(clk),.reset(reset),.switches(SW),.buttons({BTNR,BTNL,BTND,BTNU,BTNC}),
         .store(store),.load(load),.memop(memop),.address(address),.wdata(write_data),
         .millis(millis),.allowed(io_allowed),.rdata(io_read),
-        .leds(LED),.an(AN),.seg(SEG),.dp(DP));
+        .leds(panel_leds),.player(player),.elapsed(elapsed),.an(AN),.seg(SEG),.dp(DP));
     app_loader #(.WATCHDOG(WATCHDOG)) loader(
         .clk(clk),.reset(reset),.auto_switch(auto_pipe[1]),.io_allowed(io_allowed),.store(store),.load(load),
         .fetch_fault(fetch_fault),.address(address),.write_data(write_data),.memop(memop),
@@ -98,7 +103,19 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
     wire music_active, music_write;
     wire [11:0] music_addr;
     wire [15:0] music_data, music_cursor;
-    music_system music(.clk(eth_clk),.reset(eth_reset),.host_clk(clk),.host_reset(reset),
+    // The player publishes four BCD digits in its existing elapsed-time cells.
+    // Read only the private audio plane, and never alter user I/O registers.
+    assign player=music_active && (music_cursor==16'hc001 || music_cursor==16'hc002);
+    always @(posedge eth_clk)
+        if (eth_reset || !music_active) elapsed<=0;
+        else if (music_write && music_data[7:4]==4'h3)
+            case(music_addr)
+                19*128+13: elapsed[15:12]<=music_data[3:0];
+                19*128+14: elapsed[11:8]<=music_data[3:0];
+                19*128+16: elapsed[7:4]<=music_data[3:0];
+                19*128+17: elapsed[3:0]<=music_data[3:0];
+            endcase
+    music_system music(.pcm(pcm),.sample_token(sample_token),.clk(eth_clk),.reset(eth_reset),.host_clk(clk),.host_reset(reset),
         .host_write(store && !running && !cpu_reset && memop==2),.enable(SW[15]),
         .host_addr(address),.host_data(write_data),.status(music_status),
         .active(music_active),.pwm(AUD_PWM),.sd(AUD_SD),.cell_write(music_write),
@@ -117,7 +134,11 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
     wire [9:0] x,y;
     wire valid;
     wire [11:0] rgb,text_rgb;
-    vga_mmio screen(.music_clk(eth_clk),.music_active(music_active),.music_write(music_write),
+    wire cover;
+    wire [11:0] plot;
+    music_scope scope(.clk(clk),.reset(reset),.player(player),.wave(music_cursor[1]),
+        .token(sample_token),.pcm(pcm),.x(x),.y(y),.cover(cover),.color(plot),.meter(level_leds));
+    vga_mmio screen(.skip(key_ready || auto_pipe[1] || running || loading || music_active),.link(link),.music_clk(eth_clk),.music_active(music_active),.music_write(music_write),
         .music_addr(music_addr),.music_data(music_data),.music_cursor(music_cursor),
         .clk(clk), .reset(reset), .valid(valid), .x(x), .y(y),
         .theme_write(store && !cpu_reset && !running && memop==2 && address==32'h00208008),
@@ -125,7 +146,7 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
         .address(address[14:0]), .write_data(write_data), .lanes(lanes), .aligned(aligned), .rgb(text_rgb),.read_pair(screen_read));
     media_scanout display(.clk(clk),.x(x),.y(y),.pixel_write(pixel_write),
         .pixel_addr(pixel_addr),.pixel(pixel),.front(front),.mode(mode),
-        .text_rgb(text_rgb),.rgb(rgb));
+        .text_rgb(cover ? plot : text_rgb),.rgb(rgb));
     vga_ctrl vga(.pclk(clk), .reset(reset), .vga_data(rgb), .h_addr(x), .v_addr(y),
         .hsync(VGA_HS), .vsync(VGA_VS), .valid(valid), .vga_r(VGA_R), .vga_g(VGA_G), .vga_b(VGA_B));
 endmodule

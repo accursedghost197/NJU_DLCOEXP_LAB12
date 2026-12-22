@@ -39,7 +39,7 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         input integer row, col;
         reg [31:0] word_data;
         begin
-            word_data = dut.screen.cells[row * 64 + col / 2];
+            word_data = dut.screen.inspect_word(row * 64 + col / 2);
             screen_cell = col % 2 ? word_data[31:16] : word_data[15:0];
         end
     endfunction
@@ -796,7 +796,7 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
         peer.file_rpc(21,24,4,{128'd0,16'd2,32'hd8932aac,"/x"},32'd17);
         peer.file_rpc(22,8,4,{32'd17,16'd0,"hi"},32'd17);
         peer.file_rpc(23,4,16,32'd17,128'd101);
-        wait(dut.screen.cells[127*64+23]===32'h04640465);
+        wait(dut.screen.history[63*32+23]===32'h04640465);
         repeat (1000) @(posedge dut.clk);
         expect_text(127,43,4,"Saved");
         expect_text(0,1,0,"hi");

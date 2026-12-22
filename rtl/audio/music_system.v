@@ -6,6 +6,7 @@ module music_system(
     input wire [31:0] host_addr, host_data,
     output wire [1:0] status,
     output wire active, pwm, output reg sd,
+    output reg sample_token, output reg [7:0] pcm,
     output wire cell_write, output wire [11:0] cell_addr,
     output wire [15:0] cell_data, output reg [15:0] cursor
 );
@@ -47,6 +48,11 @@ module music_system(
         .instruction(instruction),.ram_read(ram_read));
 
     wire sample_write = word_write && address == 32'h00500000;
+    // The related 25 MHz display clock sees each stable sample for ~1134 clocks.
+    always @(posedge clk) begin
+        if (reset) begin sample_token<=0; pcm<=128; end
+        else if (sample_write) begin sample_token<=~sample_token; pcm<=wdata[7:0]; end
+    end
     wire ready;
     audio_mmio audio(.clk(clk),.reset(reset),.sample_write(sample_write),
         .ready_clear(1'b0),.sample(wdata[7:0]),.ready(ready),.pwm(pwm));

@@ -3,6 +3,7 @@
 // SW0 resets these registers. CPU restarts preserve the last visible result.
 module board_io #(parameter integer MS=25000)(
     input wire clk,reset,load,store,
+    input wire player, input wire [15:0] elapsed,
     input wire [2:0] memop,
     input wire [31:0] address,wdata,millis,
     input wire [15:0] switches,
@@ -79,13 +80,16 @@ module board_io #(parameter integer MS=25000)(
     end
 
     // Active-low cathodes in gfedcba order. Blank before changing segments.
-    wire [3:0] value=digits[{digit,2'b00}+:4];
+    // Override the scan only. The application's output registers are preserved.
+    wire [31:0] display_digits=player ? {16'b0,elapsed} : digits;
+    wire [15:0] display_mask=player ? 16'h040f : mask;
+    wire [3:0] value=display_digits[{digit,2'b00}+:4];
     always @(posedge clk) begin
         if (reset || tick || divider==0) an<=8'hff;
-        else an<=~((8'b1<<digit) & mask[7:0]);
+        else an<=~((8'b1<<digit) & display_mask[7:0]);
         if (reset) begin seg<=7'h7f; dp<=1; end
         else if (divider==0) begin
-            dp<=~mask[{1'b1,digit}];
+            dp<=~display_mask[{1'b1,digit}];
             case(value)
                 0: seg<=7'h40;
                 1: seg<=7'h79;

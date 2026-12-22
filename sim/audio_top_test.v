@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 // Dual-core regression: terminal -> audio HOME -> synth -> bank -> Ctrl+C back to
-// terminal -> time -> DAW -> desktop -> player -> Ctrl+C -> warm reset.
+// terminal -> time -> DAW -> desktop -> player -> wave -> peaks -> Esc -> warm reset.
 // Full-song/progress/parameter coverage is in the x86 host model test; this bench
 // exercises real PS/2 make/extended/Esc/Ctrl+C codes, VGA cells and audio MMIO.
 module audio_top_test;
@@ -51,7 +51,7 @@ module audio_top_test;
         reg [31:0] word_data;
         begin
             phys = arow == 0 ? 127 : arow - 1;
-            word_data = dut.screen.cells[phys * 64 + col / 2];
+            word_data = dut.screen.inspect_word(phys * 64 + col / 2);
             if (dut.music_active) app_char = dut.screen.music_cells[arow*128+col][7:0];
             else app_char = col % 2 ? word_data[23:16] : word_data[7:0];
         end
@@ -279,8 +279,23 @@ module audio_top_test;
         wait_has(2, 800000, "AUDIO / PLAYER");
         wait_has(15, 800000, "Brainiac Maniac");
         wait_nonmid(2000000);
+        repeat(50000) @(posedge dut.clk);
+        if (!dut.player || dut.music_cursor!==16'hc001) $fatal(1,"default visual");
+        // Capture a full 32-column history, including both circular-buffer wraps.
+        wait(dut.scope.filled==32);
+        if (led===16'd0 || dut.elapsed!==16'h0000) $fatal(1,"level / MM.SS");
+        repeat(440000) @(posedge dut.clk);
         capture("audio_rgb.hex");
+        if (!dut.scope.filled || !dut.scope.samples) $fatal(1,"empty sample history");
+        type_text("w");
+        repeat(50000) @(posedge dut.clk);
+        if (dut.music_cursor!==16'hc002) $fatal(1,"wave shortcut");
+        capture("wave_rgb.hex");
+        type_text("v");
+        repeat(50000) @(posedge dut.clk);
+        if (dut.music_cursor!==16'hc001) $fatal(1,"bars shortcut");
         esc; wait_has(26,800000,"CMDS: play | synth");
+        if (dut.player || led!==dut.panel.leds) $fatal(1,"display override not restored");
         wait_mid(800000);
         esc;
         wait_has(0, 800000, "Desktop");

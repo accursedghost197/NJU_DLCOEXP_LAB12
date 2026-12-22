@@ -118,6 +118,7 @@ typedef struct {
     uint8_t style[SCREEN_ROWS];
     uint8_t dirty[SCREEN_ROWS];
     unsigned dirty_rows;
+    uint8_t visual;
     uint8_t player_paint;
     int active_row;
     unsigned active_col;
@@ -140,16 +141,6 @@ static const char g_home_art[7][64] = {
     " #######   #     #   #     #      #      #     # ",
     " #     #   #     #   #     #      #       #   #  ",
     " #     #     ###     ######    #######     ###   "
-};
-
-static const char g_play_art[7][48] = {
-    " ######    #           ###     #     #  ",
-    " #     #   #          #   #    #     #  ",
-    " #     #   #         #     #    #   #   ",
-    " ######    #         #     #     # #    ",
-    " #         #         #######      #     ",
-    " #         #         #     #      #     ",
-    " #         #######   #     #      #     "
 };
 
 static const char *const g_cmd_line =
@@ -475,8 +466,7 @@ static void format_player_row(AudioApp *a, unsigned row, char *b)
     case 2u: row_text(b, 2u, "AUDIO / PLAYER"); row_text(b, 55u, "ONE FULL PASS"); break;
     case 3u: put_rule(b); break;
     case 5u: row_center(b, "N O W   P L A Y I N G"); break;
-    case 7u: case 8u: case 9u: case 10u: case 11u: case 12u: case 13u:
-        row_center(b, g_play_art[row - 7u]); break;
+    /* Rows 7..13 carry a hardware overlay from the PWM sample stream. */
     case 15u: row_text(b, 2u, "Song       "); row_text(b, 13u, AUDIO_SONG_TITLE); break;
     case 16u: row_text(b, 2u, "Source     full score, all tracks"); break;
     case 17u: row_text(b, 2u, "Output     22,050 Hz / 8-bit PWM"); break;
@@ -495,7 +485,7 @@ static void format_player_row(AudioApp *a, unsigned row, char *b)
     }
     case 23u: put_rule(b); break;
     case 24u: row_text(b, 2u, "Esc   Audio home      Ctrl+C   Terminal or desktop"); break;
-    case 25u: row_text(b, 2u, "Auto       return to audio HOME after the final sample"); break;
+    case 25u: row_text(b, 2u, "V     Peak history   W        Waveform    LEDs   Level"); break;
     case 27u: row_center(b, "P L A Y I N G"); break;
     default: break;
     }
@@ -730,7 +720,9 @@ static void paint_player_now(AudioApp *a, const AudioPlatform *p)
 static void sync_cursor(AudioApp *a, const AudioPlatform *p)
 {
     unsigned row = 0u, col = 0u, vis = 0u;
-    if (a->mode == M_HOME) { row = 27u; col = 9u + a->input_len; vis = 1u; }
+    /* Hidden cursor columns 1/2 select the player overlay. Other hidden pages use 0. */
+    if (a->mode == M_PLAYER) col = a->visual;
+    else if (a->mode == M_HOME) { row = 27u; col = 9u + a->input_len; vis = 1u; }
     else if (a->mode == M_SYNTH && a->page != P_BANK) { row = 27u; col = 7u + a->input_len; vis = 1u; }
     else if (a->mode == M_DAW_OVERVIEW || a->mode == M_DAW_TRACK) { row = 27u; col = 7u + a->input_len; vis = 1u; }
     if (!a->cursor_set || row != a->cursor_row || col != a->cursor_col || vis != a->cursor_visible) {
@@ -990,6 +982,7 @@ static void start_player(AudioApp *a)
     progress_init(&a->progress, len, AUDIO_FS);
     a->play_n = 0u;
     a->mode = M_PLAYER;
+    a->visual = 1u;
     a->player_paint = 1u;
     a->exit_req = 0u;
     a->active_row = -1;
@@ -1245,6 +1238,8 @@ static void handle_key(AudioApp *a, int key)
     if (a->mode == M_HOME) home_key(a, key);
     else if (a->mode == M_PLAYER) {
         if (key == KEY_CTRL_C) a->exit_req = 1u;
+        else if ((key | 32) == 'w') a->visual = 2u;
+        else if ((key | 32) == 'v') a->visual = 1u;
     } else if (a->mode == M_SYNTH) synth_key(a, key);
     else daw_key(a, key);
 }

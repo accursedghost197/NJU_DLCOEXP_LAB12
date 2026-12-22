@@ -9,7 +9,7 @@ module io_permissions_test;
     wire [15:0] leds;
     wire [31:0] read_data;
     localparam CTRL=32'h00600000, IO=32'h00700000;
-    board_io #(.MS(5)) panel(.clk(clk),.reset(reset),.load(load),.store(store),
+    board_io #(.MS(5)) panel(.player(1'b0),.elapsed(16'd0),.clk(clk),.reset(reset),.load(load),.store(store),
         .memop(op),.address(addr),.wdata(data),.millis(32'd1234),
         .switches(16'h5a50),.buttons(5'd0),.allowed(allowed),.rdata(read_data),
         .leds(leds),.an(),.seg(),.dp());

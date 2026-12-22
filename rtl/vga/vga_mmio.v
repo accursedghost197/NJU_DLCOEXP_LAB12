@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 module vga_mmio(
-    input wire clk, reset, valid,
+    input wire clk, reset, valid, skip, link,
     input wire music_clk, music_active, music_write,
     input wire [11:0] music_addr,
     input wire [15:0] music_data, music_cursor,
@@ -9,11 +9,37 @@ module vga_mmio(
     input wire [14:0] address,
     input wire [31:0] write_data, aligned,
     input wire [3:0] lanes,
-    output reg [31:0] read_pair,
+    output wire [31:0] read_pair,
     output wire [11:0] rgb
 );
     // Two 16-bit cells per word; each cell holds an ASCII byte and a style byte.
-    (* ram_style = "block" *) reg [31:0] cells [0:8191];
+    // Visible words 0..34 on all rows. term_overlay additionally uses 35..63
+    // on even rows below 58, and 35..40 on their odd partners. Pack the
+    // upper rows' last three words into free odd-row slots 48..63.
+    function [12:0] packed_addr;
+        input [12:0] a;
+        begin
+            if (!a[12]) packed_addr=a;
+            else if (!a[5]) packed_addr={2'b10,a[11:6],a[4:0]};
+            else packed_addr={2'b00,a[11:8],3'b111,a[7:6],a[1:0]};
+        end
+    endfunction
+    (* ram_style="block" *) reg [31:0] cells [0:4095];
+    (* ram_style="block" *) reg [31:0] history [0:2047];
+    wire [12:0] cpu_index=packed_addr(address[14:2]);
+    reg [31:0] read_lo,read_hi;
+    reg hi;
+    assign read_pair=hi ? read_hi : read_lo;
+    // synthesis translate_off
+    function [31:0] inspect_word;
+        input [12:0] a;
+        reg [12:0] p;
+        begin
+            p=packed_addr(a);
+            inspect_word=p[12]?history[p[10:0]]:cells[p[11:0]];
+        end
+    endfunction
+    // synthesis translate_on
     reg [6:0] first_row;
     reg [15:0] cursor;
     reg show_mascot;
@@ -37,11 +63,19 @@ module vga_mmio(
         end
     end
     // CPU uses aligned word loads for scrollback and byte enables for updates.
-    always @(posedge clk) read_pair <= cells[address[14:2]];
+    always @(posedge clk) begin
+        hi<=cpu_index[12];
+        read_lo<=cells[cpu_index[11:0]];
+        read_hi<=history[cpu_index[10:0]];
+    end
     integer i;
     always @(posedge clk)
-        for (i = 0; i < 4; i = i + 1)
-            if (screen_write && lanes[i]) cells[address[14:2]][8*i +: 8] <= aligned[8*i +: 8];
+        for (i=0;i<4;i=i+1) begin
+            if (screen_write && lanes[i] && !cpu_index[12])
+                cells[cpu_index[11:0]][8*i +: 8] <= aligned[8*i +: 8];
+            if (screen_write && lanes[i] && cpu_index[12])
+                history[cpu_index[10:0]][8*i +: 8] <= aligned[8*i +: 8];
+        end
 
     // 70 columns of 9x16 glyphs, centred between five-pixel side margins.
     wire inside_cells = valid && x >= 5 && x < 635;
@@ -56,7 +90,10 @@ module vga_mmio(
     wire [7:0] sum = {1'b0,first_row} + {1'b0,line} - 1'b1;
     wire [6:0] physical = line == 0 ? 7'd127 :
                           sum >= 127 ? sum - 8'd127 : sum;
-    reg [31:0] pair;
+    wire [12:0] scan_index=packed_addr({physical,col[6:1]});
+    reg [31:0] pair_lo,pair_hi;
+    reg scan_hi;
+    wire [31:0] pair=scan_hi ? pair_hi : pair_lo;
     reg selected_q;
     reg odd, inside_d, inside_q, cursor_d, cursor_q, enabled_d, enabled_q;
     reg [3:0] row_d, dot_d, dot_q;
@@ -77,9 +114,15 @@ module vga_mmio(
     wire [6:0] cursor_row = music_active ? {2'b0,line} : physical;
     wire [15:0] cell_data = music_d ? music_cell : odd ? pair[31:16] : pair[15:0];
     wire [8:0] glyph;
-    font_rom font(.clk(clk), .addr({cell_data[7:0],row_d}), .glyph(glyph));
+    wire splash;
+    wire [11:0] splash_addr,splash_rgb;
+    boot_splash startup(.clk(clk),.reset(reset),.skip(skip),.link(link),.valid(valid),
+        .x(x),.y(y),.glyph(glyph),.active(splash),.font_addr(splash_addr),.rgb(splash_rgb));
+    font_rom font(.clk(clk), .addr(splash ? splash_addr : {cell_data[7:0],row_d}), .glyph(glyph));
     always @(posedge clk) begin
-        pair <= cells[{physical,col[6:1]}];
+        pair_lo <= cells[scan_index[11:0]];
+        pair_hi <= history[scan_index[10:0]];
+        scan_hi <= scan_index[12];
         odd <= col[0];
         row_d <= y[3:0];
         dot_d <= dot; dot_q <= dot_d;
@@ -151,7 +194,7 @@ module vga_mmio(
         opaque_q <= in_sprite_d && index_d!=0;
         sprite_q <= fur[index_d];
     end
-    assign rgb = !enabled_q ? bg :
+    assign rgb = splash ? splash_rgb : !enabled_q ? bg :
                  opaque_q ? sprite_q :
                  inside_q && |paper_q ? palette(desktop_color) :
                  inside_q && cursor_q ? accent :

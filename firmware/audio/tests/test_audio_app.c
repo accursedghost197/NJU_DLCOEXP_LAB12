@@ -431,6 +431,11 @@ int main(void)
         }
         reset_host(1);
         te = type_cmd("play");
+        /* View changes must not restart, skip or alter a single PCM sample. */
+        cap_frame[1] = te + 500u;
+        key_at(te + 1000u, 'w');
+        cap_frame[2] = te + 1500u;
+        key_at(te + 2000u, 'V');
         ctrl_frame = te + 1u + mid_k;
         key_at(ctrl_frame, 0x03);
         script_t = ctrl_frame + 1u;
@@ -449,7 +454,10 @@ int main(void)
         next_event = event_count;
         ROW(0, 2, "AUDIO / PLAYER"); ROW(0, 15, "Brainiac Maniac");
         ROW(0, 19, "00:04 / 02:03"); ROW(0, 19, "3%"); ROW(0, 21, "[#");
-        CK(snap_cv[0] == 0u);
+        CK(snap_cv[0] == 0u && snap_cc[0] == 1u);
+        CK(captured[1] && !snap_cv[1] && snap_cc[1] == 1u);
+        CK(captured[2] && !snap_cv[2] && snap_cc[2] == 2u);
+        ROW(0, 25, "Peak history"); ROW(0, 25, "Waveform");
         for (i = 0u; i <= te; i++) CK(samples[i] == 128u);
         synth_init();
         for (k = 0u; k <= mid_k; k++) {
