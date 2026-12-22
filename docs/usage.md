@@ -8,7 +8,9 @@
 
 ## 1 离线启动与键盘
 
-SW1、SW15 先置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Vivado Hardware Manager → Open Target → Auto Connect → Program Device 加载 `build/lab12_top.bit`。SW0 拨到 1 再回 0，检查 LED0 亮、标题 `terminal` 和提示符 `>`。
+SW1、SW15 先置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Vivado Hardware Manager → Open Target → Auto Connect → Program Device 加载 `build/lab12_top.bit`。SW0 拨到 1 再回 0，先看 MilkOS 开机动画，约 1.88 秒后检查 LED0 亮、标题 `terminal` 和提示符 `>`。
+
+**跳过动画**　直接开始输入 `hello`，首字符保留。仅想跳过可以按 Esc。SW1 置 1 时自动跳过。动画中的 LINK 只表示物理链路，IDLE 表示尚未检测到链路。服务是否可用仍以 `net status` 为准。显示器锁定信号较慢时可在画面稳定后再用 SW0 复位演示。
 
 | 板端操作 | 应看到的结果 |
 | --- | --- |
@@ -52,6 +54,7 @@ SW1、SW15 先置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线
 | 在哪里操作 | 输入与预期 |
 | --- | --- |
 | `audio>` | `play` 从头播放内置多轨曲目 Brainiac Maniac，约 2 分 03 秒，播完回音频主页。Esc 停播回音频主页，Ctrl+C 直接退出工作台。普通终端的 `play FILE` 仍播放网络视频或 GIF |
+| 播放中 | V 查看 32 列峰值历史，W 切换为波形，无需回车。LED 显示电平，右侧四位数码管显示 `MM.SS`。SW15 静音时动画和计时继续。Esc 返回时恢复进入前的 LED 和数码管 |
 | `audio>` | `synth` 循环旋律。试 `set vol 100`、`adjust vol -10`、`save labtone`，在下一音符听音量变化。已命名音色用 `save` 覆盖，`new` 建立新音色 |
 | 合成器 | `view fx`、`view wave`、`view env`、`view lfo`、`view bank` 切换页面。BANK 页用 ↑↓ 选中，Enter 切换，Esc 返回。参数页按 Esc 回音频主页。未保存的音色会阻止返回或换音色，先 `save`，或用 `quit` 放弃并退出 |
 | `audio>` | `daw` 打开 12 轨循环工作台。依次输入 `new organ`、`enter 0`、`set 0 4 c4`、`many 4 2 2 6 e4 g4 c5`，检查卷帘中的音符和循环声。音符在播放指针经过时发声 |

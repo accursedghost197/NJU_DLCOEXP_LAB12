@@ -2,9 +2,17 @@
 
 **Nexys A7-100T** 上的一套双核系统。25 MHz RV32I 主核运行终端、图形桌面和网络应用，50 MHz RV32IM 音频核负责实时合成。接入 USB 键盘和 VGA 显示器即可离线使用。用一根网线直连笔记本后，终端还可以读写本地文件、播放媒体、调用 Codex，以及下载并执行 C++ 程序。
 
-**离线音频工作台**　只需加载 [lab12_top.bit](build/lab12_top.bit)。终端输入 `audio` 或桌面按 7 / A，接音箱，SW15 拨到 1。在 `audio>` 输入 `play` 播放内置曲目、`synth` 调音色、`daw` 编排 12 轨循环。退出后回到原界面。SW1 仍控制网络启动。[快速演示](docs/usage.md#离线音频工作台) · [整合设计](docs/audio.md)
+**MilkOS 开机动画**　SW1 置 0，加载位流或释放 SW0 后，声波标志、星光与进度条会播放约 1.88 秒。输入第一个字符即可直接开始使用终端。SW1 自动网络启动时略过动画。
 
-![从 FPGA 仿真 VGA 引脚采集的多轨播放器画面](build/audio.png)
+![开机动画中的链路状态与进度条](build/boot.gif)
+
+预览由 XSim 每四帧采集一次，测试在中途将模拟链路从 IDLE 切到 LINK。实板按实际连接状态显示。
+
+**离线音频工作台**　只需加载 [lab12_top.bit](build/lab12_top.bit)。终端输入 `audio` 或桌面按 7 / A，接音箱，SW15 拨到 1。在 `audio>` 输入 `play` 播放内置曲目、`synth` 调音色、`daw` 编排 12 轨循环。播放中按 W 看波形，V 看最近 32 段的峰值。LED 跟随音量，数码管显示分秒。退出后回到原界面。SW1 仍控制网络启动。[快速演示](docs/usage.md#离线音频工作台) · [整合设计](docs/audio.md)
+
+| V · 振幅峰值 | W · 实时波形 |
+| --- | --- |
+| ![播放器峰值](build/audio.png) | ![播放器波形](build/wave.png) |
 
 **M13 图形桌面与文件管理器**　键入 `desktop`，右下角显示离线角色壁纸。按方向键选应用，Enter 启动，Esc 返回。用 `files /notes` 直接打开共享文件夹，可以编辑、复制、移动、改名和确认删除。图形桌面离线可用，浏览文件需本版主机服务。[桌面操作与演示](docs/m13.md)
 
@@ -118,7 +126,7 @@ vivado -mode batch -source run_audio_sim.tcl
 vivado -mode batch -source build_board.tcl
 ```
 
-整机和音频仿真的通过标志分别为 `PASS lab12_top_test`、`RV32IM_PASS` 和 `PASS audio_top_test`。构建完成时应出现 `LAB12_BITSTREAM_PASS`，并更新 `build/lab12_top.bit`。只改应用 C++ 源码时，在板端重新 `build` 和 `load` 即可。
+整机和音频仿真的通过标志分别为 `PASS lab12_top_test`、`RV32IM_PASS`、`PASS visual_test` 和 `PASS audio_top_test`。构建完成时应出现 `LAB12_BITSTREAM_PASS`，并更新 `build/lab12_top.bit`。只改应用 C++ 源码时，在板端重新 `build` 和 `load` 即可。
 
 <details>
 <summary>笔记本端回归命令</summary>
@@ -144,10 +152,10 @@ node host/tests/media_test.mjs --minute
 
 **M12 / M13 复查**　`trace first` 从 `0x10000` 开始，桌面 Trace 入口保留已有采样。文件管理器向上跨页选中相邻文件，切换目录从首项开始，编辑和播放失败时显示原因。双核整合以 `lab12-m13.1` 为基础，保留主核的追踪窗口、桌面角色与文件管理功能。
 
-下表对应 `lab12-final.1`。[整合版审查与修复记录](docs/final-review.md) 包含界面变化、性能对比与实板复测步骤。推荐使用同一提交中的位流与服务。可在 PowerShell 执行 `Get-FileHash build/lab12_top.bit` 核对 SHA-256。
+下表对应 `lab12-final.2`。[动画、可视化与显存压缩](docs/visuals.md) 记录本次硬件变化。[整合版审查与修复记录](docs/final-review.md) 包含界面变化、性能对比与实板复测步骤。推荐使用同一提交中的位流与服务。可在 PowerShell 执行 `Get-FileHash build/lab12_top.bit` 核对 SHA-256。
 
 ```text
-9DBC68B072AF999D8066A35A2A9CC3BAF187A1DEAFE56ABB6605F8EA87E4F7D4
+B987A6BB1CDC938C1FDFE3ADF9D36201AF21626ADB48D818AF4C2A1574500F39
 ```
 
 | 项目 | 双核整合版结果 |
@@ -155,9 +163,10 @@ node host/tests/media_test.mjs --minute
 | 固件与主机 | 10 组终端 C 测试、6 组音频 C 测试及 8 组 Node.js 测试通过，含文件冲突、删除确认、计数回绕及真实交叉编译 |
 | 本机回环 | 1,000 次回显全部收到，重试 0 次。60 秒视频在模拟换帧时钟下显示 1,200 帧 |
 | 外设与隔离 | 81 个引脚及电压标准与课程约束表一致。独立仿真检查 7 个可读端口、4 个可写端口和 16 种拒绝访问，含音频通信端口 |
+| 显示仿真 | 开机进度、跳过和自动结束，5,495 个显存字地址互不重叠，V/W 切换、LED 衰减与数码管分秒显示 |
 | 音频仿真 | RV32M 乘除、PWM 节拍与占空比、PS/2、音色库、复位、DAW、双入口和退出静音。[测试条件与周期限制](docs/audio.md) |
 | 整机仿真 | XSim 覆盖角色像素与透明边界、图形桌面、目录请求、编辑器与终端切换、流水线采样、停顿、转发、冲刷、回放、无效取指标识、首尾窗口保留、面板与外设引脚、C++ 外设程序、自定义 C++ 入口、全部七个基准、面板刷新与恢复、补全、计算器、主题、键盘、VGA、网络、媒体、问答、应用启动和故障恢复 |
-| 布局布线 | 6,659 LUT、5,599 寄存器、125/135 BRAM、4 DSP。建立余量 +0.479 ns，保持余量 +0.024 ns |
+| 布局布线 | 6,970 LUT、5,743 寄存器、123/135 BRAM、4 DSP。建立余量 +0.384 ns，保持余量 +0.050 ns |
 | 时序检查 | 内部未约束端点 0，跨时钟域报告中 Unsafe 与 Unknown 均为 0 |
 | 现场待验 | 实际音量、长曲节拍、12 轨密集演奏与编辑时的音质、实板桌面、图形文件操作、回放、开关、按键、LED 与数码管，`bench pipe` 与 `top`，物理链路、实际帧率与往返时间、键盘和显示器兼容性、板端 Agent 读写、拔线执行 |
 
