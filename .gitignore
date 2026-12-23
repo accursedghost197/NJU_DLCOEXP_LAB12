@@ -11,3 +11,4 @@
 /host/tests/*_test
 /host/tests/*.exe
 /build/apps/
+/.myos-dhcp

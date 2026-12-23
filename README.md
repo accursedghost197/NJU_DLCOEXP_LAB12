@@ -56,7 +56,7 @@
 [验收前检查与剩余风险](docs/acceptance.md) · 启动主机服务前在工程根目录运行 `node host/preflight.mjs --agent`。只演示离线功能可直接加载位流。
 
 1. **上板**　SW1 置 0。用 Vivado Hardware Manager 的 Open Target → Auto Connect → Program Device 加载 [lab12_top.bit](build/lab12_top.bit)。SW0 拨到 1 再回 0，LED0 亮后等待 `>`，键入 `help`。
-2. **可选直连**　将笔记本专用以太网口设为 `192.168.77.1/30`，开发板固定为 `192.168.77.2`。在仓库根目录运行 `node host/lab12d.mjs`，保持窗口打开。仅 Codex 需要访问互联网。详见[准备与接线](docs/usage.md#2-笔记本与网线)。
+2. **可选直连**　Windows 上使用 DHCP 的有线网口可在直连后双击 [myos-start.cmd](myos-start.cmd)，按提示输入 `YES`，演示后按 Ctrl+C 并双击 [myos-restore.cmd](myos-restore.cmd) 恢复自动获取地址。手动方式为将笔记本专用以太网口设为 `192.168.77.1/30`，开发板固定为 `192.168.77.2`。在仓库根目录运行 `node host/lab12d.mjs`，保持窗口打开。仅 Codex 需要访问互联网。详见[准备与接线](docs/usage.md#2-笔记本与网线)。
 3. **板端确认**　依次执行 `net status`、`net connect`、`net probe`。看到 `Host online` 后再测文件、媒体和编译。Agent 另等主机打印 `[ask] ready gpt-6.3-astra low`。
 
 > **共享范围**　板端 `/` 映射到仓库同级的 `../lab12-share/`，内有 `notes/`、`media/`、`src/`。仅用可信直连网口，协议没有身份认证或加密。普通 `ask` 可以按需将当前目录及子目录的文本提交给模型。Y/N 确认只控制写入。演示时先进入独立练习目录，私密文件留在共享区外。

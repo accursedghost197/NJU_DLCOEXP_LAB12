@@ -68,6 +68,22 @@ SW1、SW15 先置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线
 
 **笔记本**　用网线直连 RJ45。在 Windows 的物理以太网口设置 IPv4 为 `192.168.77.1`，掩码 `255.255.255.252`，网关和 DNS 留空。板端固定为 `192.168.77.2`。保留 Wi-Fi 供 Codex 上网。仅使用可信直连网口，协议无认证。
 
+### Windows 快速启动和恢复
+
+1. 先把有线网口从校园网或路由器拔下，直连已上电的开发板，确认网口灯亮。需要问答时先连 Wi-Fi。安装 Node.js 22.2 或以上版本。保留整个工程目录。
+2. 普通用户双击工程根目录的 [myos-start.cmd](../myos-start.cmd)，核对网卡名称，输入 `YES`。仅修改网卡时会弹出管理员授权。脚本临时设置 IPv4 为 `192.168.77.1/30`，不设网关，不修改 DNS、Wi-Fi、VPN 或防火墙，随后以普通权限运行 lab12d。不要再重复启动服务。
+3. 保持窗口打开，看到 `lab12d listening` 后，在板端输入 `net connect` 和 `net probe`，确认 `Host online`。若无响应，检查防火墙对该直连网口 UDP 4012、4013 的放行情况。
+4. 保存回答和文件，按 Ctrl+C 停止服务，再双击 [myos-restore.cmd](../myos-restore.cmd) 并允许管理员授权。接回原网线后，DHCP 服务器可能分配不同地址。关闭窗口、取消授权或启动失败也可运行恢复脚本。恢复不会终止其他进程。
+
+脚本只自动切换 DHCP 网口。已有正确的静态直连配置会原样保留，其他静态配置需手动处理。临时配置仅在本次开机有效。在原目录保留记录文件 `.myos-dhcp`（只存网卡 GUID，不提交 Git），恢复时按它识别原网卡。若已重启，运行恢复脚本清理记录。多块有线网卡时先用 `Get-NetAdapter -Physical` 查 ifIndex，再在工程根目录运行以下命令，将 3 改为实际编号。Check 只读。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\host\network.ps1 -Action Check -Index 3
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\host\network.ps1 -Action Start -Index 3
+```
+
+### 手动配置及可选检查
+
 在仓库根目录打开 PowerShell，按需准备，再启动一次服务。**启动服务前**用 `node host/preflight.mjs --agent` 检查直连地址、端口、演示素材、FFmpeg、工具链和 Agent。跳过问答时可去掉 `--agent`。脚本不改网卡，不发送板端报文。只要有一项 CHECK 就会返回非零，按演示范围处理对应项目即可。
 
 | 笔记本命令 | 用途 |
