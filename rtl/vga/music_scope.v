@@ -77,7 +77,9 @@ module music_scope(
         previous<=sample_y;
         cover<=inside_d;
         if (scope_d)
-            color<=(line+1>=above && line<=below+1) ? 12'h6fe :
+            // Do not join the left edge to the newest point on the right.
+            color<=(column==0 ? (line+1>=sample_y && line<=sample_y+1) :
+                                 (line+1>=above && line<=below+1)) ? 12'h6fe :
                    line==168 ? 12'h487 : (column[5:0]==0 || line[4:0]==8) ? 12'h235 : 12'h123;
         else
             color<=column[3:0]<2 || column[3:0]>13 ? 12'h123 :

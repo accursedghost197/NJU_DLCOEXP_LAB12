@@ -72,7 +72,12 @@ module music_system(
             cursor <= 16'hc000;
         end else begin
             if (!active || (word_write && address == 32'h00300008)) consumed <= key_token;
-            if (word_write && address == 32'h0030000c) done <= request;
+            // A direct Ctrl+C from the player can leave the hidden cursor
+            // selecting the plot. Clear it before the next session opens.
+            if (word_write && address == 32'h0030000c) begin
+                done <= request;
+                cursor <= 16'hc000;
+            end
             if (word_write && address == 32'h00208004) cursor <= wdata[15:0];
         end
         selected_ram <= ram;

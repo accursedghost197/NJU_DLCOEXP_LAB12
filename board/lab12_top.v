@@ -65,14 +65,20 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
     wire player,sample_token;
     wire [7:0] pcm;
     reg [15:0] elapsed;
-    assign LED=player ? level_leds : panel_leds;
+    // Both LED data sources use the pixel clock. Register the selection
+    // here as well so there is no combinational path from the audio clock.
+    reg show_level;
+    always @(posedge clk) show_level<=!reset && player;
+    assign LED=show_level ? level_leds : panel_leds;
     board_io #(.MS(TIMER_HZ/1000)) panel(
         .clk(clk),.reset(reset),.switches(SW),.buttons({BTNR,BTNL,BTND,BTNU,BTNC}),
         .store(store),.load(load),.memop(memop),.address(address),.wdata(write_data),
         .millis(millis),.allowed(io_allowed),.rdata(io_read),
         .leds(panel_leds),.player(player),.elapsed(elapsed),.an(AN),.seg(SEG),.dp(DP));
+    // Give the synchronous CPU reset sequencer one cycle of notice after
+    // two synchronizer stages. The third stage holds reset through release.
     app_loader #(.WATCHDOG(WATCHDOG)) loader(
-        .clk(clk),.reset(reset),.auto_switch(auto_pipe[1]),.io_allowed(io_allowed),.store(store),.load(load),
+        .clk(clk),.reset(reset_pipe[1] || reset),.auto_switch(auto_pipe[1]),.io_allowed(io_allowed),.store(store),.load(load),
         .fetch_fault(fetch_fault),.address(address),.write_data(write_data),.memop(memop),
         .running(running),.loading(loading),.text_bytes(text_bytes),.cpu_reset(cpu_reset),.first_fetch(first_fetch),
         .boot_pc(boot_pc),.read_data(loader_read));

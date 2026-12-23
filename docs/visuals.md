@@ -1,10 +1,10 @@
 # Lab12 · 开机与音乐显示
 
-本页对应 `lab12-final.2`。[操作手册](usage.md) · [位流](../build/lab12_top.bit) · [双核音频设计](audio.md)
+动画与音乐显示从 `lab12-final.2` 引入。下方预览为 `lab12-final.3` 的 MyOS 标题，最新资源与测试结果见[验收审查](acceptance.md)。[操作手册](usage.md) · [位流](../build/lab12_top.bit) · [双核音频设计](audio.md)
 
 ## 开机
 
-![MilkOS 启动画面](../build/boot.png)
+![MyOS 启动画面](../build/boot.png)
 
 [启动模块](../rtl/vga/boot_splash.v) 使用已有字库、像素坐标和帧计数生成声波标志、星光、文字与进度条。按 25 MHz 像素时钟、每帧 800 × 525 个时钟计算，112 帧约为 1.88 秒。进度表示动画时间，LINK 和 IDLE 取自 PHY 链路状态。检查主机服务时还需看 `net status`。
 
@@ -27,7 +27,7 @@
 
 16 个 LED 显示峰值并逐步回落，数码管复用播放器已经显示的四个时间数字。SW15 只控制功放。Esc 停播后回到工作台，Ctrl+C 返回进入工作台前的界面。两种退出和自然播完都会解除显示覆盖，恢复原来的 LED 和数码管寄存器值。
 
-## 资源对比
+## 原始资源对比（final.1 至 final.2）
 
 | Vivado 2020.2 布局布线 | final.1 | final.2 | 变化 |
 | --- | ---: | ---: | ---: |

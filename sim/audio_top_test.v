@@ -281,8 +281,13 @@ module audio_top_test;
         wait_nonmid(2000000);
         repeat(50000) @(posedge dut.clk);
         if (!dut.player || dut.music_cursor!==16'hc001) $fatal(1,"default visual");
-        // Capture a full 32-column history, including both circular-buffer wraps.
+        // Full playback history by default. The optional quick run exercises
+        // both real VGA views and exit paths after the first two peak windows.
+`ifdef QUICK_AUDIO
+        wait(dut.scope.filled==2);
+`else
         wait(dut.scope.filled==32);
+`endif
         if (led===16'd0 || dut.elapsed!==16'h0000) $fatal(1,"level / MM.SS");
         repeat(440000) @(posedge dut.clk);
         capture("audio_rgb.hex");
@@ -304,6 +309,14 @@ module audio_top_test;
         wait_has(0, 800000, "terminal");
         wait_has(6, 800000, "> ");
         wait_has(1, 800000, "> audio");
+        // Direct exit must release the player overlay even on immediate re-entry.
+        type_text("audio"); enter; wait(dut.music_active);
+        wait_has(26,800000,"CMDS: play | synth");
+        type_text("play"); enter; wait(dut.player);
+        ctrl_c; wait(!dut.music_active);
+        repeat(10) @(posedge dut.clk);
+        if (dut.music_cursor!==16'hc000 || led!==dut.panel.leds)
+            $fatal(1,"stale player selection after Ctrl+C");
         // Tone bank persists across mode switches but resets on SW0.
         type_text("audio"); enter; wait(dut.music_active);
         type_text("synth"); enter;

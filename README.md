@@ -1,8 +1,8 @@
-# NJU DLCOEXP Lab 12 · FPGA 网络终端与音频工作台
+# MyOS · NJU DLCOEXP Lab 12 双核 FPGA 终端与音频工作台
 
 **Nexys A7-100T** 上的一套双核系统。25 MHz RV32I 主核运行终端、图形桌面和网络应用，50 MHz RV32IM 音频核负责实时合成。接入 USB 键盘和 VGA 显示器即可离线使用。用一根网线直连笔记本后，终端还可以读写本地文件、播放媒体、调用 Codex，以及下载并执行 C++ 程序。
 
-**MilkOS 开机动画**　SW1 置 0，加载位流或释放 SW0 后，声波标志、星光与进度条会播放约 1.88 秒。输入第一个字符即可直接开始使用终端。SW1 自动网络启动时略过动画。
+**MyOS 开机动画**　SW1 置 0，加载位流或释放 SW0 后，声波标志、星光与进度条会播放约 1.88 秒。输入第一个字符即可直接开始使用终端。SW1 自动网络启动时略过动画。
 
 ![开机动画中的链路状态与进度条](build/boot.gif)
 
@@ -52,6 +52,8 @@
 | C++ 网络引导 | 笔记本有 RV32I 裸机工具链，Windows 使用 WSL 的 Ubuntu | `build demo` → `load demo` → 拔线 → `run demo` |
 
 ### 三步启动
+
+[验收前检查与剩余风险](docs/acceptance.md) · 启动主机服务前在工程根目录运行 `node host/preflight.mjs --agent`。只演示离线功能可直接加载位流。
 
 1. **上板**　SW1 置 0。用 Vivado Hardware Manager 的 Open Target → Auto Connect → Program Device 加载 [lab12_top.bit](build/lab12_top.bit)。SW0 拨到 1 再回 0，LED0 亮后等待 `>`，键入 `help`。
 2. **可选直连**　将笔记本专用以太网口设为 `192.168.77.1/30`，开发板固定为 `192.168.77.2`。在仓库根目录运行 `node host/lab12d.mjs`，保持窗口打开。仅 Codex 需要访问互联网。详见[准备与接线](docs/usage.md#2-笔记本与网线)。
@@ -134,6 +136,7 @@ vivado -mode batch -source build_board.tcl
 在仓库根目录逐项运行。测试使用临时共享目录和本机回环地址，按顺序占用 UDP 4012、4013。默认不向在线模型提问。最后两项分别需要交叉工具链和 FFmpeg。
 
 ```powershell
+node host/tests/preflight_test.mjs
 node host/tests/recovery_test.mjs
 node host/tests/fake_board.mjs
 node host/tests/files_test.mjs
@@ -152,21 +155,21 @@ node host/tests/media_test.mjs --minute
 
 **M12 / M13 复查**　`trace first` 从 `0x10000` 开始，桌面 Trace 入口保留已有采样。文件管理器向上跨页选中相邻文件，切换目录从首项开始，编辑和播放失败时显示原因。双核整合以 `lab12-m13.1` 为基础，保留主核的追踪窗口、桌面角色与文件管理功能。
 
-下表对应 `lab12-final.2`。[动画、可视化与显存压缩](docs/visuals.md) 记录本次硬件变化。[整合版审查与修复记录](docs/final-review.md) 包含界面变化、性能对比与实板复测步骤。推荐使用同一提交中的位流与服务。可在 PowerShell 执行 `Get-FileHash build/lab12_top.bit` 核对 SHA-256。
+下表对应 `lab12-final.3`。[动画、可视化与显存压缩](docs/visuals.md) 记录本次硬件变化。[整合版审查与修复记录](docs/final-review.md) 包含界面变化、性能对比与实板复测步骤。推荐使用同一提交中的位流与服务。可在 PowerShell 执行 `Get-FileHash build/lab12_top.bit` 核对 SHA-256。
 
 ```text
-B987A6BB1CDC938C1FDFE3ADF9D36201AF21626ADB48D818AF4C2A1574500F39
+8F500B5E3AF22034CAA03D3B9927FC453DD121C8327DD759AF7C8F42D9AD9759
 ```
 
 | 项目 | 双核整合版结果 |
 | --- | --- |
-| 固件与主机 | 10 组终端 C 测试、6 组音频 C 测试及 8 组 Node.js 测试通过，含文件冲突、删除确认、计数回绕及真实交叉编译 |
+| 固件与主机 | 10 组终端 C 测试、6 组音频 C 测试及 9 组 Node.js 测试通过，含文件冲突、删除确认、计数回绕及真实交叉编译 |
 | 本机回环 | 1,000 次回显全部收到，重试 0 次。60 秒视频在模拟换帧时钟下显示 1,200 帧 |
 | 外设与隔离 | 81 个引脚及电压标准与课程约束表一致。独立仿真检查 7 个可读端口、4 个可写端口和 16 种拒绝访问，含音频通信端口 |
 | 显示仿真 | 开机进度、跳过和自动结束，5,495 个显存字地址互不重叠，V/W 切换、LED 衰减与数码管分秒显示 |
 | 音频仿真 | RV32M 乘除、PWM 节拍与占空比、PS/2、音色库、复位、DAW、双入口和退出静音。[测试条件与周期限制](docs/audio.md) |
 | 整机仿真 | XSim 覆盖角色像素与透明边界、图形桌面、目录请求、编辑器与终端切换、流水线采样、停顿、转发、冲刷、回放、无效取指标识、首尾窗口保留、面板与外设引脚、C++ 外设程序、自定义 C++ 入口、全部七个基准、面板刷新与恢复、补全、计算器、主题、键盘、VGA、网络、媒体、问答、应用启动和故障恢复 |
-| 布局布线 | 6,970 LUT、5,743 寄存器、123/135 BRAM、4 DSP。建立余量 +0.384 ns，保持余量 +0.050 ns |
+| 布局布线 | 6,971 LUT、5,724 寄存器、123/135 BRAM、4 DSP。建立余量 +0.403 ns，保持余量 +0.050 ns |
 | 时序检查 | 内部未约束端点 0，跨时钟域报告中 Unsafe 与 Unknown 均为 0 |
 | 现场待验 | 实际音量、长曲节拍、12 轨密集演奏与编辑时的音质、实板桌面、图形文件操作、回放、开关、按键、LED 与数码管，`bench pipe` 与 `top`，物理链路、实际帧率与往返时间、键盘和显示器兼容性、板端 Agent 读写、拔线执行 |
 

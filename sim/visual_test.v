@@ -62,7 +62,13 @@ module visual_test;
         for (i=0;i<29;i=i+1) for(j=0;j<35;j=j+1)
             reserve(i*128+35+j+(j>=29?35:0));
         repeat(4) @(negedge clk);
-        reset=0; x=639; y=479;
+        reset=0; y=160;
+        for (i=0;i<4;i=i+1) begin
+            x=256+32*i; @(negedge clk);
+            if (screen.splash_addr[11:4]!==("MyOS" >> (24-8*i) & 8'hff))
+                $fatal(1,"wrong title character");
+        end
+        x=639; y=479;
         repeat(24) @(negedge clk);
         capture("boot_start_rgb.hex");
         x=639; y=479; link=1;
@@ -85,6 +91,14 @@ module visual_test;
         wave=1; x=0; y=110; @(negedge clk);
         x=72; y=220; repeat(3) @(negedge clk);
         if (!cover || plot!==12'h6fe) $fatal(1,"wave");
+        // Change only the newest point. The first column must never
+        // draw a connector from the opposite end of the ring.
+        pcm=255;
+        repeat(8) begin token=~token; @(negedge clk); end
+        x=0; y=110; @(negedge clk);
+        x=63; y=168; @(negedge clk);
+        x=64; @(negedge clk); x=65; @(negedge clk);
+        if (!cover || plot===12'h6fe) $fatal(1,"wave wrapped across screen");
         pcm=128;
         repeat(9000) begin token=~token; @(negedge clk); end
         if (meter!==0) $fatal(1,"silence");

@@ -8,7 +8,7 @@
 
 ## 1 离线启动与键盘
 
-SW1、SW15 先置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Vivado Hardware Manager → Open Target → Auto Connect → Program Device 加载 `build/lab12_top.bit`。SW0 拨到 1 再回 0，先看 MilkOS 开机动画，约 1.88 秒后检查 LED0 亮、标题 `terminal` 和提示符 `>`。
+SW1、SW15 先置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线。用 Vivado Hardware Manager → Open Target → Auto Connect → Program Device 加载 `build/lab12_top.bit`。SW0 拨到 1 再回 0，先看 MyOS 开机动画，约 1.88 秒后检查 LED0 亮、标题 `terminal` 和提示符 `>`。
 
 **跳过动画**　直接开始输入 `hello`，首字符保留。仅想跳过可以按 Esc。SW1 置 1 时自动跳过。动画中的 LINK 只表示物理链路，IDLE 表示尚未检测到链路。服务是否可用仍以 `net status` 为准。显示器锁定信号较慢时可在画面稳定后再用 SW0 复位演示。
 
@@ -68,14 +68,15 @@ SW1、SW15 先置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线
 
 **笔记本**　用网线直连 RJ45。在 Windows 的物理以太网口设置 IPv4 为 `192.168.77.1`，掩码 `255.255.255.252`，网关和 DNS 留空。板端固定为 `192.168.77.2`。保留 Wi-Fi 供 Codex 上网。仅使用可信直连网口，协议无认证。
 
-在仓库根目录打开 PowerShell，按需准备，再启动一次服务。
+在仓库根目录打开 PowerShell，按需准备，再启动一次服务。**启动服务前**用 `node host/preflight.mjs --agent` 检查直连地址、端口、演示素材、FFmpeg、工具链和 Agent。跳过问答时可去掉 `--agent`。脚本不改网卡，不发送板端报文。只要有一项 CHECK 就会返回非零，按演示范围处理对应项目即可。
 
 | 笔记本命令 | 用途 |
 | --- | --- |
 | `node --version` | 需 Node.js 22.2 或更高版本 |
 | `node host/make_media.mjs` | 可选。用 FFmpeg 补齐测试 PNG、GIF、MP4，跳过已有文件 |
 | `node host/build.mjs` | 可选。用 WSL Ubuntu 和 RV32I 工具链试编译四个内置目标，补齐缺失的示例源码 |
-| `node host/codex.mjs --check` | 可选。检查 CLI 与登录，预期 `Exec OK` 和 `Login OK` |
+| `node host/codex.mjs --check` | 检查 CLI 与登录，预期 `Exec OK` 和 `Login OK` |
+| `node host/codex.mjs --check-agent` | 进一步启动真实只读空会话，预期 `Agent OK`。不会提交提问，实际回复仍需板上验证 |
 | `node host/lab12d.mjs` | 启动并保持窗口。检查 `lab12d listening`、UDP 4012 控制和 4013 媒体端口 |
 
 **VGA 终端**　上电自动握手。换服务或重新接线后，先 `net connect`，再 `net probe`。重连会清空未保存回答和待确认修改。请使用同一版本的位流和服务。
@@ -93,7 +94,7 @@ SW1、SW15 先置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线
 
 ## 3 文件与编辑器
 
-`/` 对应笔记本仓库旁的 `../lab12-share/`。路径支持绝对路径、相对路径、`.`、`..`。含空格的路径直接输入，特殊名称用 `ls` 显示的 `#编号`。首次演示用空目录，重测时换一个未占用的名称。
+`/` 对应笔记本仓库旁的 `../lab12-share/`。路径支持绝对路径、相对路径、`.`、`..`。含空格的路径直接输入，特殊名称用 `ls` 显示的 `#编号`。首次演示用空目录，重测时换一个未占用的名称。下文的 `labtest`、`reply.txt` 和 `greet` 如有重名，后续指令也需同步更换。
 
 | 板端命令 | 操作与预期 |
 | --- | --- |
@@ -168,7 +169,7 @@ SW1、SW15 先置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线
 ## 7 收尾与故障定位
 
 - **无响应**　先查 `net status` 和网线，再查专用网卡地址、UDP 4012 与服务窗口。用 `net probe` 判断服务，板端未实现 ICMP ping。
-- **Busy**　等待或取消前一项任务。**媒体黑屏**先试 `bars`，再查 FFmpeg、文件名和 UDP 4013。**Agent 不可用**检查 CLI 登录和模型权限。**Build first** 先在板端编译。
+- **Busy**　等待或取消前一项任务。**媒体黑屏**先试 `bars`，再查 FFmpeg、文件名和 UDP 4013。**Agent 不可用**先运行 `node host/codex.mjs --check-agent`，检查 CLI 登录、模型权限、工具隔离及项目版本。**Build first** 先在板端编译。
 - **收尾**　保存文件和回答，将 SW1 置 0，在 PowerShell 按 Ctrl+C 停止服务。服务重启后重新握手，编译缓存和未保存回答不会保留。
 
 | 实板记录 | 填写结果 |

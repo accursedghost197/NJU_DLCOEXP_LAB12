@@ -16,17 +16,17 @@ module boot_splash(
         else if (active && valid && x==639 && y==479) frame<=frame+1'b1;
 
     // The title is magnified 4x. The two smaller labels reuse the same font.
-    localparam [47:0] TITLE="MilkOS";
+    localparam [31:0] TITLE="MyOS";
     localparam [255:0] SUB="     N J U   /   L A B  1 2     ";
     localparam [255:0] UP="      ETHERNET   /   LINK       ";
     localparam [255:0] DOWN="      ETHERNET   /   IDLE       ";
     localparam [255:0] HINT="        ANY KEY TO SKIP         ";
-    wire [9:0] tx=x-224;
+    wire [9:0] tx=x-256;
     wire [9:0] cx=x-192;
-    wire title=y>=160 && y<224 && tx<192;
+    wire title=y>=160 && y<224 && tx<128;
     wire small_text=cx<256 && (y[9:4]==15 || y[9:4]==21 || y[9:4]==27);
     wire [255:0] label_text=y[9:4]==15 ? SUB : y[9:4]==27 ? HINT : link ? UP : DOWN;
-    wire [7:0] code=title ? TITLE[(5-tx[7:5])*8+:8] : label_text[(31-cx[7:3])*8+:8];
+    wire [7:0] code=title ? TITLE[(3-tx[6:5])*8+:8] : label_text[(31-cx[7:3])*8+:8];
     reg [2:0] bit_d,bit_q;
     reg text_d,text_q;
     reg [11:0] ink_d,ink_q,bg_d,bg_q;
@@ -47,7 +47,7 @@ module boot_splash(
         bit_q<=bit_d;
         text_d<=title || small_text;
         text_q<=text_d;
-        ink_d<=title ? (x<352 ? 12'heff : 12'h5ed) :
+        ink_d<=title ? (x<320 ? 12'heff : 12'h5ed) :
                y[9:4]==21 ? (link ? 12'h5ed : 12'hfd8) : 12'h9bc;
         ink_q<=ink_d;
         bg_d<=mark ? (dx<24 ? 12'h5ed : 12'hfd8) :
