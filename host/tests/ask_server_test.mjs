@@ -11,6 +11,8 @@ const model='gpt-6.3-astra'
 function launch(cmd,args,options) {
   assert.equal(cmd,'mock')
   assert.ok(args.includes('stdio://') && !options.shell)
+  for (const name of ['node_repl','cua_repl'])
+    assert.ok(args.includes('mcp_servers.'+name+'={enabled=false,command="disabled"}'))
   ++launches
   const child=new EventEmitter()
   for (const fd of ['stdin','stdout','stderr']) child[fd]=new PassThrough()
@@ -70,7 +72,7 @@ const ask=input=>new Promise(resolve=>run(input,(err,text)=>resolve(err || text)
   {update:s=>chunks.push(s),agent:{invoke:(tool,args)=>actions.push([tool,args])}}))
 try {
   run.warm()
-  await tick()
+  await run.check()
   assert.equal(threads,1)
   assert.equal(submissions,0)
   assert.equal(await ask('one'),'Hello world')
@@ -87,9 +89,11 @@ try {
   assert.equal(await ask('hang'),'Request timed out')
   assert.equal(submissions,5)
   exposed=true
-  assert.equal(await ask('guard'),'Agent unavailable')
+  await assert.rejects(run.check(), /External tools enabled/)
+  assert.equal(await ask('guard'),'External tools enabled')
   exposed=false
   available=false
+  await assert.rejects(run.check(), /Astra low unavailable/)
   assert.equal(await ask('model'),'Astra low unavailable')
   assert.equal(submissions,5)
   console.log('PASS prewarm, process reuse, independent threads, final-only deltas, cancellation, crash, timeout and tool isolation')

@@ -21,7 +21,10 @@ const args=['app-server','--listen','stdio://',
   '-c','approval_policy="never"','-c','sandbox_mode="read-only"',
   '-c','web_search="disabled"','-c','project_doc_max_bytes=0',
   '-c','mcp_servers={}','-c','plugins={}',
-  '-c','mcp_servers.node_repl.enabled=false','-c','mcp_servers.cua_repl.enabled=false',
+  // Empty maps can still inherit desktop tools. A disabled server needs
+  // a valid transport even when the CLI never starts its command.
+  '-c','mcp_servers.node_repl={enabled=false,command="disabled"}',
+  '-c','mcp_servers.cua_repl={enabled=false,command="disabled"}',
   ...['shell_tool','unified_exec','apps','hooks','multi_agent','view_image',
     'image_generation','plugins','memories','computer_use'].flatMap(k=>['--disable',k])]
 
@@ -154,8 +157,10 @@ export function resident({executable,instructions,diagnostic,launch=spawn,
         capabilities:{experimentalApi:true}})
       send(p,{method:'initialized',params:{}})
       const tools=await call(p,'mcpServerStatus/list',{})
-      if (tools.nextCursor || tools.data.some(s=>Object.keys(s.tools || {}).length))
-        throw new Error('External tools enabled')
+      if (tools.nextCursor || tools.data.some(s=>Object.keys(s.tools || {}).length)) {
+        p.error='External tools enabled'
+        throw new Error(p.error)
+      }
       const list=await call(p,'model/list',{limit:100})
       if (!list.data.some(x=>x.model===model &&
           x.supportedReasoningEfforts?.some(e=>e.reasoningEffort===effort))) {
@@ -205,6 +210,13 @@ export function resident({executable,instructions,diagnostic,launch=spawn,
     }
   }
   run.warm=()=>{try { start() } catch { log('[ask] CLI unavailable') }}
+  // Probe the same restricted thread as ask, without creating a turn.
+  run.check=async()=>{
+    const p=start()
+    await p.ready
+    const thread=await p.next
+    if (!thread || p.closed) throw new Error(p.error || 'Agent unavailable')
+  }
   run.close=()=>{ if (peer) peer.cancelled=true; close(peer) }
   return run
 }

@@ -83,8 +83,20 @@ function checkCLI() {
   }
   return 0
 }
-if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url && process.argv[2]==='--check')
+if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url &&
+    ['--check','--check-agent'].includes(process.argv[2])) {
   process.exitCode=checkCLI()
+  if (!process.exitCode && process.argv[2]==='--check-agent') {
+    const agent=resident({executable,instructions,diagnostic})
+    try {
+      await agent.check()
+      console.log('Agent OK (empty read-only thread, no question sent)')
+    } catch (e) {
+      console.error('Agent check failed:',e.message)
+      process.exitCode=1
+    } finally { agent.close() }
+  }
+}
 
 export function clean(text,overflow=false) {
   const output=stripVTControlCharacters(text)
