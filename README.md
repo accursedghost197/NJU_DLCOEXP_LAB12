@@ -135,7 +135,7 @@ vivado -mode batch -source build_board.tcl
 <details>
 <summary>笔记本端回归命令</summary>
 
-在仓库根目录逐项运行。测试使用临时共享目录和本机回环地址，按顺序占用 UDP 4012、4013。默认不向在线模型提问。最后两项分别需要交叉工具链和 FFmpeg。
+在仓库根目录逐项运行。测试使用临时共享目录和本机回环地址，按顺序占用 UDP 4012、4013。默认不向在线模型提问。最后三项中前两项需要交叉工具链，最后一项需要 FFmpeg。
 
 ```powershell
 node host/tests/preflight_test.mjs
@@ -145,6 +145,7 @@ node host/tests/files_test.mjs
 node host/tests/ask_test.mjs
 node host/tests/ask_server_test.mjs
 node host/tests/agent_test.mjs
+node host/tests/ask_cpp_test.mjs
 node host/tests/build_test.mjs
 node host/tests/media_test.mjs --minute
 ```

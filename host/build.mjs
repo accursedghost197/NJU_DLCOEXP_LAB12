@@ -77,7 +77,14 @@ function snapshot(files,name) {
   return files.cppSource(name,sample)
 }
 
-export function compile(files,name,input=snapshot(files,name)) {
+// Check the exact staged bytes with the normal compiler and ELF validator.
+// Never load, run or cache an unapproved program.
+export function checkBoardSource(name,source) {
+  if (!validTarget(name)) fail('Use /src/NAME.cpp with a valid target name')
+  return compile(null,name,source,true)
+}
+
+export function compile(files,name,input=snapshot(files,name),checkOnly=false) {
   const source=input.replace(/^[ \t]*#[ \t]*include[ \t]*"io\.h"[ \t]*\r?$/gm,'')
   // The SDK header is force-included. No arbitrary includes or assembler.
   requireThat(!/#|%:|\\(?:\r?\n|[uU])|\b_*asm_*\b/.test(source),'Only io.h and simple C++ allowed')
@@ -102,15 +109,24 @@ export function compile(files,name,input=snapshot(files,name)) {
         if (code!==0) {
           const lines=diagnostic.split('\n')
           const message=lines.find(s=>/error:|overflow|undefined reference|not found|not supported|will not fit/i.test(s))
+          if (checkOnly && /std::|cin|cout|printf|scanf/.test(diagnostic))
+            fail('No std or keyboard. Use read_switches(), print_int(), print() and put_char().')
           fail('Build failed: '+(message || 'check toolchain').replace(/[^\x20-\x7e]/g,'?')
             .replace(/^.*?main\.cpp:/,'line ').slice(0,165))
         }
         const app=image(fs.readFileSync(path.join(job,'app.elf')))
+        if (checkOnly) return resolve()
         fs.writeFileSync(path.join(job,'app.l12'),Buffer.concat([app.header,...app.segments]))
         resolve({...app,job})
       } catch(e) { reject(e) }
     })
   })
+  if (checkOnly) return {stop,result:result.finally(()=>{
+    for (const file of ['main.cpp','app.elf','app.dis']) {
+      try { fs.unlinkSync(path.join(job,file)) } catch(e) { if (e.code!=='ENOENT') throw e }
+    }
+    fs.rmdirSync(job)
+  })}
   return {stop,result}
 }
 

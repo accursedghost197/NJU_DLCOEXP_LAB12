@@ -145,7 +145,7 @@ export function filesystem(directory = share) {
   }
 
   // Per-question capability. All names are relative to the board's pwd.
-  function agent(cwd=legacyCwd) {
+  function agent(cwd=legacyCwd,checkCpp) {
     function checkSegment(s) {
       const n=/^#\d+$/.test(s) ? aliases.get(s) : s
       requireThat(safeName(n) && !n.startsWith('.'),'DENIED')
@@ -154,7 +154,8 @@ export function filesystem(directory = share) {
     if (cwd!=='/') cwd.slice(1).split('/').forEach(checkSegment)
     const base=cwd==='/' ? '' : cwd
     const limit=16384, seen=new Map(), pending=new Map(), dirs=new Set()
-    let calls=0, closed=false
+    let calls=0, closed=false, checking
+    const failed=new Set()
     function invoke(tool,args) {
       requireThat(!closed,'EXPIRED')
       requireThat(++calls<=32,'TOOL LIMIT')
@@ -196,21 +197,39 @@ export function filesystem(directory = share) {
       requireThat(!entry.stat || seen.has(name),'READ FILE BEFORE REPLACING')
       const ver=staged?.ver || seen.get(name) || zero
       requireThat(inspect(entry,limit).ver.equals(ver),'CONFLICT')
+      const cpp=/^\/src\/([^/]+)\.cpp$/i.exec(raw.toString())
+      if (checkCpp && cpp) {
+        requireThat(!checking,'Compiler busy; retry sequentially')
+        failed.add(name)
+        pending.delete(name)
+        requireThat(name.endsWith('.cpp'),'Use lowercase .cpp')
+        if (entry.stat) requireThat(path.basename(fs.realpathSync.native(entry.file))===cpp[1]+'.cpp','Check target case')
+        checking=checkCpp(cpp[1],data.toString('ascii'))
+        return checking.result.then(()=>{
+          requireThat(!closed,'EXPIRED')
+          requireThat(inspect(resolve(raw,true,false,{dirs}),limit).ver.equals(ver),'CONFLICT')
+          failed.delete(name)
+          pending.set(name,{raw,data,ver,checked:true})
+          return {staged:name,bytes:data.length,compiled:'RV32I OK; not run'}
+        }).finally(()=>{ checking=undefined })
+      }
       pending.set(name,{raw,data,ver})
       return {staged:name,bytes:data.length}
     }
     function review() {
       closed=true
+      if (failed.size) { discard(); fail('C++ check failed. No changes staged.') }
       if (!pending.size) return ''
       const lines=['Pending changes:']
-      for (const {raw,dir,data,ver} of pending.values()) {
+      for (const {raw,dir,data,ver,checked} of pending.values()) {
         const action=dir ? 'Mkdir' : ver.equals(zero) ? 'New' : 'Edit'
-        lines.push(action+' '+raw+(dir ? '/' : ' ('+data.length+' B)'))
+        lines.push(action+' '+raw+(dir ? '/' : ' ('+data.length+' B)'+(checked?' RV32I OK':'')))
       }
       return '\n'+lines.join('\n')
     }
     function discard() {
       closed=true
+      checking?.stop()
       pending.clear()
       seen.clear()
       dirs.clear()

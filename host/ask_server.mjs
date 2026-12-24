@@ -9,7 +9,7 @@ const tools=[
   ['list_dir','List names in a relative directory. Use . for the current directory.'],
   ['read_text','Read one ASCII text file up to 16384 bytes.'],
   ['make_dir','Stage a new directory under an existing or staged directory.'],
-  ['write_text','Stage a file via the writable terminal service. Create or replace up to 16384 ASCII bytes. Read existing files this turn first. Provide complete text.']
+  ['write_text','Stage a file via the writable terminal service. Create or replace up to 16384 ASCII bytes. Read existing files this turn first. Provide complete text. /src/*.cpp is compiled before staging; fix errors and retry.']
 ].map(([name,description])=>{
   const properties={path:{type:'string',description:'Relative path within the current terminal directory'}}
   if (name==='write_text') properties.text={type:'string'}
@@ -88,7 +88,18 @@ export function resident({executable,instructions,diagnostic,launch=spawn,
             !v.namespace && tools.some(t=>t.name===v.tool) && v.callId && !j.calls.has(v.callId)) {
           j.calls.add(v.callId)
           try {
-            text=JSON.stringify(j.agent.invoke(v.tool,v.arguments))
+            const result=j.agent.invoke(v.tool,v.arguments)
+            if (result?.then) {
+              const reply=(success,text)=>{
+                if (p.closed || active!==j) return
+                log('[ask] tool',v.tool,success?'compiled':'failed')
+                send(p,{id:m.id,result:{success,contentItems:[{type:'inputText',text}]}})
+              }
+              result.then(value=>reply(true,JSON.stringify(value)),
+                e=>reply(false,e.reason || 'Board build failed')).catch(()=>close(p))
+              return
+            }
+            text=JSON.stringify(result)
             success=true
           } catch(e) { text=e.reason || 'File I/O failed' }
           log('[ask] tool',v.tool,success?'ok':'failed')

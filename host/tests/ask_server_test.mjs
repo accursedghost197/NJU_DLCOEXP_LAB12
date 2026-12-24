@@ -21,7 +21,7 @@ function launch(cmd,args,options) {
     child.emit('close',1)
   }
   const send=obj=>child.stdout.write(JSON.stringify(obj)+'\n')
-  child.stdin.on('data',line=>{
+  child.stdin.on('data',async line=>{
     const {method,params,id,result}=JSON.parse(line)
     if (!method) { results.push(result?.success); return }
     const reply=result=>send({id,result})
@@ -48,6 +48,14 @@ function launch(cmd,args,options) {
     reply({turn:{id:'turn'}})
     if (input==='hang') return
     const notify=(method,data)=>send({method,params:{threadId,turnId:'turn',...data}})
+    if (input==='cpp') {
+      notify('turn/started',{turn:{id:'turn'}})
+      for (const text of ['bad','good']) {
+        send({method:'item/tool/call',id:98,params:{threadId,turnId:'turn',callId:text,
+          tool:'write_text',arguments:{path:'a.cpp',text}}})
+        await tick()
+      }
+    }
     if (input==='one') {
       notify('turn/started',{turn:{id:'turn'}})
       for (const change of [{threadId:'old'},{turnId:'old'},{tool:'shell'},{},{}])
@@ -82,12 +90,20 @@ try {
   assert.equal(await ask('two'),'Hello world')
   assert.equal(launches,1)
   assert.equal(submissions,2)
+  const cpp=await new Promise(resolve=>run('cpp',(e,text)=>resolve(e || text),{agent:{
+    async invoke(tool,args) {
+      if (args.text==='bad') throw Object.assign(Error(),{reason:'Build failed'})
+      return {compiled:'RV32I OK'}
+    }
+  }}))
+  assert.equal(cpp,'Hello world')
+  assert.deepEqual(results.slice(-2),[false,true])
   const stop=run('hang',()=>assert.fail('callback after cancellation'))
   await tick()
   stop()
   assert.equal(await ask('crash'),'Codex failed')
   assert.equal(await ask('hang'),'Request timed out')
-  assert.equal(submissions,5)
+  assert.equal(submissions,6)
   exposed=true
   await assert.rejects(run.check(), /External tools enabled/)
   assert.equal(await ask('guard'),'External tools enabled')
@@ -95,6 +111,6 @@ try {
   available=false
   await assert.rejects(run.check(), /Astra low unavailable/)
   assert.equal(await ask('model'),'Astra low unavailable')
-  assert.equal(submissions,5)
+  assert.equal(submissions,6)
   console.log('PASS prewarm, process reuse, independent threads, final-only deltas, cancellation, crash, timeout and tool isolation')
 } finally { run.close() }

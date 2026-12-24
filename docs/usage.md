@@ -165,6 +165,18 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\host\network.ps1 -Acti
 
 同目录自动保留最近 6 轮读完的问答，空闲 20 分钟、换目录提问、确认 `askfile` 或重连后清空。Agent 可列目录、新建子目录、读写最多 16 KiB 的 ASCII 文件。等待回答时可执行 `time` 等本地命令，Esc 或无选区 Ctrl+C 取消。
 
+### 用 ask 生成板端 C++ 程序
+
+先切到 `/src`。如果之前的回答一直沿用标准输入输出，使用 `ask /new` 清除旧对话。以下例子要求改写已有的 a.cpp，另建程序可用 `ask Create add.cpp to add two 4-bit switch values`。
+
+```text
+cd /src
+ask /new
+ask Fix a.cpp to add two numbers using SW2-5 and SW6-9
+```
+
+主机将真实的 SDK 接口提供给 Agent。在 `/src` 下直接写入的 .cpp 会先用 WSL 试编译并检查 RV32I 镜像，失败时把诊断返回给 Agent。编译器会使用临时文件，不运行程序。只对可信代码使用此功能。看到 `RV32I OK` 后核对文件名，按 Y 保存或 N 放弃。按 Y 后执行 `netboot a`。编译通过不保证程序逻辑正确。板端程序没有键盘标准输入，字符输出在返回后显示，须在约 5 秒看门狗到期前退出。
+
 ## 6 C++ 下载与拔线运行
 
 支持内置 `demo`、`ok`、`loop`、`panel` 和[自定义程序](m9.md)。目标写名称，省略 `/src/` 和 `.cpp`。下表预期输出对应原版示例。
