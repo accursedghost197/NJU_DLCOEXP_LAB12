@@ -32,7 +32,7 @@
 
 请配套使用本版位流与主机服务。Agent 写入前列出改动，按 Y 保存、N 放弃。提问失败或取消后，`asksave` 显示 `No answer`。`netboot` 会检查目标源码，内容变更时自动重编译。
 
-**[操作与验收手册](docs/usage.md)** · [上板位流](build/lab12_top.bit) · [Vivado 工程](lab12.xpr) · [主机服务](host/lab12d.mjs)
+**[现场演示流程](docs/demo.md)** · **[操作与验收手册](docs/usage.md)** · [上板位流](build/lab12_top.bit) · [Vivado 工程](lab12.xpr) · [主机服务](host/lab12d.mjs)
 
 ![XSim 采集的 640×480 VGA 帧，显示 hello、time、fib 10 和分组 help](build/terminal.png)
 
