@@ -9,6 +9,7 @@ import { crc32 } from 'node:zlib'
 import dgram from 'node:dgram'
 import { filesystem, APPS, NEW_APP, APP_COMPLETE } from '../files.mjs'
 import { BUILD,CHECK,MANIFEST,CHUNK,BOOT,builds,image } from '../build.mjs'
+import { ASK,POLL } from '../codex.mjs'
 import { listen,encode,decode,HELLO,STATUS,CONTROL } from '../lab12d.mjs'
 
 const dir=fs.mkdtempSync(fileURLToPath(new URL('../../../lab12-build-test-',import.meta.url)))
@@ -68,7 +69,17 @@ try {
   assert.equal(crc32(Buffer.from('123456789')),0xcbf43926)
   fs.mkdirSync(src)
   const files=filesystem(dir)
-  socket=listen(true,files).socket
+  const prompts=[]
+  socket=listen(true,files,(input,done)=>{
+    prompts.push(JSON.parse(input))
+    done(null,'YES')
+  }).socket
+  async function ask(text) {
+    const id=await rpc(ASK,'/src\0'+text)
+    const answer=await rpc(POLL,Buffer.concat([id,Buffer.of(0,0,3)]))
+    assert.equal(answer[0],1)
+    assert.equal(answer.subarray(1).toString(),'YES')
+  }
   await once(socket,'listening')
   client.bind(CONTROL,'127.0.0.2')
   await once(client,'listening')
@@ -86,10 +97,19 @@ try {
   await rpc(NEW_APP,'greet',/EXISTS/)
   assert.ok((await rpc(APPS)).subarray(24).toString().split('\n').includes('greet'))
   assert.equal((await rpc(APP_COMPLETE,'gr')).toString(),'eet\n')
+  await ask('remember greet')
   const built=await check(await rpc(BUILD,'greet'))
   const reference=fs.readFileSync(new URL('../../sim/boot_images.mem',import.meta.url),'ascii').split('\n')
   assert.deepEqual(await download(built),Buffer.from(reference[11].replaceAll(' ',''),'hex'))
   assert.deepEqual(built,await rpc(MANIFEST,'greet'))
+  await download(await check(await rpc(BOOT,'greet')))
+  await ask('+ which program?')
+  assert.deepEqual(prompts[1],{pwd:'/src',history:[{q:'remember greet',a:'YES'}],request:'which program?'})
+  sid=0
+  await rpc(HELLO)
+  await rpc(STATUS)
+  await rpc(ASK,'/src\0+ which program?',/No previous question/)
+  console.log('PASS Agent history across build/load/netboot, cleared by fresh handshake')
   fs.writeFileSync(path.join(src,'greet.cpp'),'volatile int x=6,y=7; int main(){return x*y + x/y;}')
   const changed=await check(await rpc(BOOT,'greet'))
   assert.notDeepEqual(built,changed)

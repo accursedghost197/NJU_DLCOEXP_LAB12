@@ -1,5 +1,6 @@
 #ifndef LAB12_BOOT_H
 #define LAB12_BOOT_H
+extern volatile unsigned boot_resume;
 const char *boot_loaded(void);
 void boot_init(void);
 void boot_poll(void);

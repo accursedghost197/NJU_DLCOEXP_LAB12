@@ -122,7 +122,7 @@ static void handle(unsigned event) {
 }
 
 int main(void) {
-    terminal_init();
+    if (!boot_resume) terminal_init();
     boot_init();
     term_prompt();
     for (;;) {

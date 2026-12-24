@@ -23,6 +23,7 @@ enum { BUILD_MS=25000, LOAD_MS=10000 };
 static unsigned state, operation, pending, deadline, next_poll, ticket;
 static unsigned size[2], sum[2], version, section, offset;
 static char target[32];
+volatile unsigned boot_resume;
 
 static int equal_name(const char *a,const char *b) {
     while (*a && *a==*b) { ++a; ++b; }
@@ -80,6 +81,12 @@ static int begin(void) {
     return 1;
 }
 static void start(void) {
+    // netboot has an asynchronous loading prompt. Synchronous run already
+    // advanced to the empty output row when Enter committed the command.
+    if (state!=IDLE) { term_notice(""); term_finish(0); }
+    state=IDLE;
+    version=0;
+    boot_resume=1;
     COMMAND(3);
 }
 static void fetch(void) {
@@ -190,6 +197,7 @@ int boot_command(const char *cmd,const char *arg) {
 }
 void boot_init(void) {
     unsigned status=MODE, reason=(status>>4)&15;
+    boot_resume=0;
     COMMAND(0); // consume the cold-boot request exactly once
     if (reason) {
         unsigned n=OUTPUT_COUNT;

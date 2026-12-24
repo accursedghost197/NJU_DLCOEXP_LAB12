@@ -114,11 +114,13 @@ int main(void) {
     assert(program_name("x-Y_9")==5 && !program_name("12345678901234567890123456789012"));
     assert(boot_command("run","loop") && MODE==2);
     assert(boot_command("run","demo") && MODE==3);
+    assert(boot_resume && !state && !version);
     MODE=0x10;
     RESULT_CODE=0xffffffffu;
     out[0]='O'; out[1]='K'; OUTPUT_COUNT=2;
     response[0]=0;
     boot_init();
+    assert(!boot_resume && !state && !version);
     assert(!strcmp(response,"OK\nExit -1\n"));
     session=42;
     assert(boot_command("netboot","demo"));
