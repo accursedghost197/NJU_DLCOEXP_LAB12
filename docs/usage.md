@@ -192,7 +192,19 @@ ask Fix a.cpp to add two numbers using SW2-5 and SW6-9
 | `netboot panel` | 4 秒内切换 SW2–SW15，LED 跟随拨码，数码管显示按下记录、当前按键和开关值。中心键提前退出，核对 `Panel done` 和 `Exit 0` |
 | SW1 置 1，SW0 置 1 再回 0 | 自动尝试一次 `netboot demo`。无服务时应超时返回，`hello` 仍可用。结束后将 SW1 拨回 0 |
 
-**验收自动重编译**　把 `/src/demo.cpp` 中的 `input = 12` 改为 `input = 10` 并保存，直接 `netboot demo` 应得到 `fib(10) = 55`，测完恢复原值。手动 `load` 只下载已构建版本。构建或下载时 Esc / Ctrl+C 取消。应用返回后终端重新初始化，草稿、历史、剪贴板与会话清空，当前目录回到根目录。
+**验收自动重编译**　把 `/src/demo.cpp` 中的 `input = 12` 改为 `input = 10` 并保存，直接 `netboot demo` 应得到 `fib(10) = 55`，测完恢复原值。手动 `load` 只下载已构建版本。构建或下载时 Esc / Ctrl+C 取消。应用返回后，程序输出和退出状态接在原命令下方。当前目录、命令历史、板端剪贴板、主题和回滚内容按原容量保留。已执行镜像失效，再跑请用 `netboot NAME` 或先 `load NAME` 再 `run NAME`。
+
+**现场验证连续开发**　保持网线连接。先执行 `cd /src`，选用未占用的程序名。每轮编辑核对文件名和 `RV32I OK`，按 Y 并等到 Changes saved。运行后不要输入 `net connect`。
+
+```text
+ask Create live.cpp to print the sum of SW2-5 and SW6-9
+netboot live
+pwd
+ask + Change it to multiplication and print the result
+netboot live
+```
+
+只开 SW2、SW3、SW6、SW8 时，第一轮应输出 8，`pwd` 应显示 `/src`，第二轮应输出 15。按 ↑ 可调回命令。Agent 沿用同一目录的问答，不会自动读取板上运行结果，需要诊断时请在问题中写明输出。正常返回、看门狗、非法取指和非法访存都走恢复路径。SW0 或重新烧录是冷启动。网络断开后重新握手、主动 `net connect`、主机服务重启都会失去原问答。
 
 ## 7 收尾与故障定位
 

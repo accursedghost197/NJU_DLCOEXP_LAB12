@@ -38,7 +38,7 @@
 
 ## 从哪里开始
 
-**验收交付版 `lab12-final.4`**　沿用 `lab12-final.3` 位流，加入 Windows 直连启动及 DHCP 恢复脚本。需要从仓库准备演示环境时，先在根目录运行 `node host/make_media.mjs` 和 `node host/build.mjs` 生成测试媒体并试编译四个 C++ 示例。共享文件位于仓库旁的 `lab12-share`，请勿将个人文件提交到仓库。
+**验收交付版 `lab12-final.5`**　`run` 和 `netboot` 完成后保留工作目录、命令历史、剪贴板、回滚和在线 Agent 会话。新版主机服务会向 Agent 提供板端 SDK，先交叉编译检查再交给用户确认。见[连续开发演示](docs/usage.md#6-c-下载与拔线运行)。需要从仓库准备演示环境时，先在根目录运行 `node host/make_media.mjs` 和 `node host/build.mjs` 生成测试媒体并试编译四个 C++ 示例。共享文件位于仓库旁的 `lab12-share`，请勿将个人文件提交到仓库。
 
 | 目标 | 准备 | 第一次验证 |
 | --- | --- | --- |
@@ -158,10 +158,10 @@ node host/tests/media_test.mjs --minute
 
 **M12 / M13 复查**　`trace first` 从 `0x10000` 开始，桌面 Trace 入口保留已有采样。文件管理器向上跨页选中相邻文件，切换目录从首项开始，编辑和播放失败时显示原因。双核整合以 `lab12-m13.1` 为基础，保留主核的追踪窗口、桌面角色与文件管理功能。
 
-下表对应 `lab12-final.3` 的软硬件回归。`lab12-final.4` 另通过了 Windows 网卡脚本模拟测试，实际切换与恢复需在直连时验证。[动画、可视化与显存压缩](docs/visuals.md) 记录本次硬件变化。[整合版审查与修复记录](docs/final-review.md) 包含界面变化、性能对比与实板复测步骤。推荐使用同一提交中的位流与服务。可在 PowerShell 执行 `Get-FileHash build/lab12_top.bit` 核对 SHA-256。
+`lab12-final.5` 已重新生成位流。XSim 检查程序返回后的回滚、命令历史、剪贴板、目录和连续 ASK 报文。UDP 回环测试使用模拟 Agent 和真实交叉编译器，验证编译、加载后可追问，以及重新握手会清除旧记录。下表保留 `lab12-final.3` 的整机回归记录，资源与时序已对照新版报告。`lab12-final.4` 另通过了 Windows 网卡脚本模拟测试，实际切换与恢复需在直连时验证。[动画、可视化与显存压缩](docs/visuals.md) 记录本次硬件变化。[整合版审查与修复记录](docs/final-review.md) 包含界面变化、性能对比与实板复测步骤。推荐使用同一提交中的位流与服务。可在 PowerShell 执行 `Get-FileHash build/lab12_top.bit` 核对 SHA-256。
 
 ```text
-8F500B5E3AF22034CAA03D3B9927FC453DD121C8327DD759AF7C8F42D9AD9759
+7204D815CF5058A9521B8A871BF2560426F98FBF6CB635E9213666376E97F17C
 ```
 
 | 项目 | 双核整合版结果 |
