@@ -84,8 +84,10 @@ static void check(unsigned code,const char *s,unsigned n) {
 int main(void) {
     link_status=0;
     desktop_open(0,"");
-    key('w'); assert(cursor&(1u<<17));
-    key('w'); assert(!(cursor&(1u<<17)));
+    key('w'); assert(cursor&VGA_PAUSE_BG);
+    key('g'); assert((cursor&(VGA_PAUSE_BG|VGA_REACTION))==(VGA_PAUSE_BG|VGA_REACTION));
+    key('w'); assert(!(cursor&(VGA_PAUSE_BG|VGA_REACTION)));
+    key(CTRL|'g'); assert(!(cursor&VGA_REACTION));
     key('a'); assert(studio==1);
     key(SHIFT|'\t'); assert(app==7);
     key('\r'); assert(screen==GARDEN && overlay && !(cursor&VGA_MASCOT));

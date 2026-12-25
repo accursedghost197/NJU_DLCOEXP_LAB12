@@ -157,6 +157,43 @@ module dusk_test;
         end
     endtask
     integer fp,n,i;
+    task load_home;
+        begin
+            $readmemh("home_cells.hex",screen.cells);
+            $readmemh("home_history.hex",screen.history);
+        end
+    endtask
+    // Spot-check both dictionaries, the inset at the top and 3x scaling
+    // without generating full frames during the normal regression.
+    task check_tile;
+        input integer px,py,offset,bank,field;
+        reg [8:0] id;
+        reg [11:0] expected;
+        begin
+            x=px; y=py;
+            id=screen.reaction.tile_map[n*320+offset];
+            expected=screen.reaction.tiles[bank*512+id][12*field +: 12];
+            repeat(2) @(negedge clk);
+            if ((^expected)===1'bx || screen.reaction_rgb!==expected ||
+                screen.reaction_opaque!==(expected!=0) || screen.opaque_q)
+                $fatal(1,"reaction pixel mismatch at %d,%d in frame %d",px,py,n);
+        end
+    endtask
+    task scan;
+        input integer period;
+        begin
+            for (i=0;i<=307200;i=i+1) begin
+                x=i%640; y=i/640;
+                @(negedge clk);
+                if (i) begin
+                    if ((^rgb)===1'bx) $fatal(1,"undefined pixel %d",i-1);
+                    $fdisplay(fp,"%03x",rgb);
+                end
+            end
+            x=639; y=479;
+            repeat(period-1) @(negedge clk);
+        end
+    endtask
     initial begin
         repeat(3) @(negedge clk);
         reset=0;
@@ -177,23 +214,47 @@ module dusk_test;
         @(negedge clk);
         if (screen.wallpaper.frame!==9) $fatal(1,"resume");
 `ifdef DUSK_PREVIEW
-        $readmemh("home_cells.hex",screen.cells);
-        $readmemh("home_history.hex",screen.history);
+        load_home;
         fp=$fopen("dusk_rgb.hex","w");
-        for (n=0;n<48;n=n+1) begin
-            for (i=0;i<=307200;i=i+1) begin
-                x=i%640; y=i/640;
-                @(negedge clk);
-                if (i) begin
-                    if ((^rgb)===1'bx) $fatal(1,"undefined pixel %d",i-1);
-                    $fdisplay(fp,"%03x",rgb);
-                end
-            end
-            x=639; y=479;
-            repeat(7) @(negedge clk);
-        end
+        repeat(48) scan(8);
         $fclose(fp);
 `endif
+        set_cursor(32'h5c000);
+        @(negedge clk);
+        if (!screen.playing) $fatal(1,"reaction start");
+        set_cursor(32'h7c000);
+        @(negedge clk);
+        if (screen.playing) $fatal(1,"reaction cancel");
+        set_cursor(32'h7c000);
+        @(negedge clk);
+        audio=1;
+        @(negedge clk);
+        if (screen.playing) $fatal(1,"audio must cancel reaction");
+        audio=0;
+        set_cursor(32'h5c000);
+        @(negedge clk);
+`ifdef REACTION_PREVIEW
+        load_home;
+        fp=$fopen("reaction_rgb.hex","w");
+`endif
+        for (n=0;n<93;n=n+1) begin
+            if (screen.playing!==1 || screen.reaction.frame!==n ||
+                screen.reaction.base!==n*320) $fatal(1,"map index at frame %d",n);
+`ifdef REACTION_PREVIEW
+            scan(6);
+`else
+            check_tile(483,310,102,1,9);
+            check_tile(522,409,251,0,14);
+            x=639; y=479;
+            repeat(6) @(negedge clk);
+`endif
+        end
+        if (screen.playing!==0) $fatal(1,"failed to restore mascot");
+`ifdef REACTION_PREVIEW
+        scan(6);
+        $fclose(fp);
+`endif
+        $display("PASS reaction: trigger, cancel, audio, 93 frames, auto return");
         $display("PASS dusk_test: pause, desktop isolation, audio and resume");
         $finish;
     end

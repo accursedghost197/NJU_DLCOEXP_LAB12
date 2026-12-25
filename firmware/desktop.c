@@ -102,9 +102,9 @@ static void card(unsigned i) {
         cell(x+4+(j&3),y+1+(j>>2),icons[i][j],i==app?NIGHT:colors[i],bg);
     label(x+(12-len(labels[i]))/2,y+4,labels[i],i==app?NIGHT:WHITE,bg);
 }
-static void motion(void) {
+static void motion(unsigned pulse) {
     label(31,28,still?"W   Play  ":"W   Pause ",GOLD,NIGHT);
-    VGA_CURSOR=VGA_ENABLED|VGA_HIDE_CURSOR|VGA_MASCOT|(still<<17);
+    VGA_CURSOR=VGA_ENABLED|VGA_HIDE_CURSOR|VGA_MASCOT|(still?VGA_PAUSE_BG:0)|pulse;
 }
 static void home(void) {
     screen=HOME_SCREEN;
@@ -113,8 +113,8 @@ static void home(void) {
     for (unsigned i=0;i<8;++i) card(i);
     fill(0,27,70,2,NIGHT);
     label(3,27,"Arrows / Tab   Select        Enter   Launch        Esc   Terminal",MINT,NIGHT);
-    label(3,28,"F   Files    A   Audio                    T   Exit    1-8   Launch",ICE,NIGHT);
-    motion();
+    label(3,28,"F Files    A Audio   G GIF                T Exit     1-8 Launch",ICE,NIGHT);
+    motion(0);
 }
 // Tile Garden. Store powers of two as exponents, zero denotes open ground.
 static unsigned char tiles[16];
@@ -458,7 +458,8 @@ int desktop_key(unsigned event) {
     }
     else if (screen==FILES) manage(k,ch,event&CTRL);
     else if (k==ESC || (!(event&CTRL) && ch=='t') || ((event&CTRL) && ch=='c')) leave();
-    else if (ch=='w' && !(event&CTRL)) { still^=1; motion(); }
+    else if (ch=='g' && !(event&CTRL)) motion(VGA_REACTION);
+    else if (ch=='w' && !(event&CTRL)) { still^=1; motion(0); }
     else if ((ch=='a' || k=='7') && !(event&CTRL)) music_open();
     else if (!(event&CTRL) && (k=='\r' || ch=='f' || (k>='1' && k<='8'))) {
         if (ch=='f') app=0;

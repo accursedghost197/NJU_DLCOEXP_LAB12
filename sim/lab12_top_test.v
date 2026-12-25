@@ -401,6 +401,7 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
             type_text("8");
             wait(!dut.screen.show_mascot);
             repeat(100000) @(posedge dut.clk);
+            if (dut.screen.playing) $fatal(1,"animation leaked into game");
             expect_text(127,3,'h14,"MYOS   /   TILE GARDEN");
             expect_text(19,48,'h1d,"D-PAD   Move");
             for (move=0;move<8;move=move+1) begin
@@ -438,6 +439,9 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
             if (!dut.screen.paused) $fatal(1,"desktop pause");
             type_text("w"); repeat(18000) @(posedge dut.clk);
             if (dut.screen.paused) $fatal(1,"desktop play");
+            type_text("g");
+            repeat(440000) @(posedge dut.clk);
+            if (!dut.screen.playing) $fatal(1,"G did not start animation");
             garden_tests;
 `ifdef GARDEN_ONLY
             $finish;

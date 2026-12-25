@@ -8,6 +8,8 @@
 #define VGA_FIRST_ROW REG32(0x00208000u)
 #define VGA_CURSOR    REG32(0x00208004u)
 #define VGA_THEME REG32(0x00208008)
+#define VGA_REACTION  (1u << 18)  // write pulse, toggle once at the next frame
+#define VGA_PAUSE_BG  (1u << 17)
 #define VGA_MASCOT    (1u << 16)
 #define VGA_ENABLED   (1u << 15)
 #define VGA_HIDE_CURSOR (1u << 14)

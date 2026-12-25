@@ -187,17 +187,22 @@ module vga_mmio(
     initial $readmemh("mascot.mem",mascot);
     initial $readmemh("mascot_palette.mem",fur);
     wire [9:0] sx=x-10'd354, sy=y-10'd192;
+    wire home=show_mascot && !music_active;
+    wire playing,reaction_opaque;
+    wire [11:0] reaction_rgb;
+    desktop_reaction reaction(.clk(clk),.reset(reset),.valid(valid),.home(home),
+        .toggle(cursor_write && write_data[18] && write_data[16]),
+        .x(x),.y(y),.playing(playing),.opaque(reaction_opaque),.rgb(reaction_rgb));
     reg [5:0] index_d;
     reg in_sprite_d, opaque_q;
     reg [11:0] sprite_q;
     always @(posedge clk) begin
-        in_sprite_d <= valid && !music_active && show_mascot && sx<256 && sy<256;
+        in_sprite_d <= valid && home && !playing && sx<256 && sy<256;
         index_d <= mascot[{sy[7:1],sx[7:1]}];
         opaque_q <= in_sprite_d && index_d!=0;
         sprite_q <= fur[index_d];
     end
     // Only desktop blanks use the sky. Text, opaque sprites and Audio win.
-    wire home=show_mascot && !music_active;
     wire [11:0] dusk_rgb;
     dusk wallpaper(.clk(clk),.reset(reset),.valid(valid),.active(home),
                    .paused(paused),.x(x),.y(y),.rgb(dusk_rgb));
@@ -209,7 +214,7 @@ module vga_mmio(
         shadow_q<=cell_data==16'hee20;
     end
     assign rgb = splash ? splash_rgb : !enabled_q ? bg :
-                 opaque_q ? sprite_q :
+                 reaction_opaque ? reaction_rgb : opaque_q ? sprite_q :
                  home_q && inside_q && wall_q ? dusk_rgb :
                  home_q && inside_q && shadow_q ?
                     {1'b0,dusk_rgb[11:9],1'b0,dusk_rgb[7:5],1'b0,dusk_rgb[3:1]} :
