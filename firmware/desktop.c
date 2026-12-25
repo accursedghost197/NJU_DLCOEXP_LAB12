@@ -18,6 +18,7 @@ enum { TEXT, FOLDER, IMAGE, VIDEO, SOURCE };
 enum { NIGHT=1, BLUE, STEEL, MINT, GOLD, CORAL, WHITE, PLUM,
        PURPLE, ROSE, LILAC, GREEN, ICE, SHADOW, SNOW };
 
+static unsigned still;
 static unsigned screen, app, child, direct, last_time, last_session;
 static unsigned last_on_page, pasted;
 static unsigned start, selected, total, count, target, waiting, dialog, used, cut;
@@ -84,7 +85,10 @@ static void wallpaper_draw(void) {
     label(2,TITLE_ROW,"LAB 12",MINT,NIGHT);
     label(12,TITLE_ROW,screen==FILES?"Files":"Desktop",WHITE,NIGHT);
     clock_bar();
-    for (unsigned y=0;y<29;++y)
+    // FF20 is the transparent desktop background. File windows keep their
+    // original static backdrop, including when opened directly from the shell.
+    if (screen==HOME_SCREEN) fill(0,0,70,27,SNOW);
+    else for (unsigned y=0;y<29;++y)
         for (unsigned x=0;x<70;++x) TEXT_CELLS[(y<<7)+x]=wallpaper[y][x];
 }
 static void card(unsigned i) {
@@ -98,15 +102,19 @@ static void card(unsigned i) {
         cell(x+4+(j&3),y+1+(j>>2),icons[i][j],i==app?NIGHT:colors[i],bg);
     label(x+(12-len(labels[i]))/2,y+4,labels[i],i==app?NIGHT:WHITE,bg);
 }
+static void motion(void) {
+    label(31,28,still?"W   Play  ":"W   Pause ",GOLD,NIGHT);
+    VGA_CURSOR=VGA_ENABLED|VGA_HIDE_CURSOR|VGA_MASCOT|(still<<17);
+}
 static void home(void) {
     screen=HOME_SCREEN;
     wallpaper_draw();
-    label(3,2,"  APPLICATIONS  ",WHITE,PLUM);
+    label(3,2,"  APPLICATIONS  ",WHITE,NIGHT);
     for (unsigned i=0;i<8;++i) card(i);
     fill(0,27,70,2,NIGHT);
     label(3,27,"Arrows / Tab   Select        Enter   Launch        Esc   Terminal",MINT,NIGHT);
-    label(3,28,"F   Files       A   Audio       T   Terminal       1 - 8   Launch",ICE,NIGHT);
-    VGA_CURSOR=VGA_ENABLED|VGA_HIDE_CURSOR|VGA_MASCOT;
+    label(3,28,"F   Files    A   Audio                    T   Exit    1-8   Launch",ICE,NIGHT);
+    motion();
 }
 // Tile Garden. Store powers of two as exponents, zero denotes open ground.
 static unsigned char tiles[16];
@@ -450,6 +458,7 @@ int desktop_key(unsigned event) {
     }
     else if (screen==FILES) manage(k,ch,event&CTRL);
     else if (k==ESC || (!(event&CTRL) && ch=='t') || ((event&CTRL) && ch=='c')) leave();
+    else if (ch=='w' && !(event&CTRL)) { still^=1; motion(); }
     else if ((ch=='a' || k=='7') && !(event&CTRL)) music_open();
     else if (!(event&CTRL) && (k=='\r' || ch=='f' || (k>='1' && k<='8'))) {
         if (ch=='f') app=0;

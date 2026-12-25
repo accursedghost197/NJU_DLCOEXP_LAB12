@@ -82,3 +82,38 @@ for i in range(0,len(wall),70):
 out.append('};')
 (base/'desktop_art.h').write_bytes(('\n'.join(out)+'\n').encode())
 print(f"{len(atlas)} custom glyphs")
+
+# Three ridgelines at 2x pixel scale. The high nibble holds a separate
+# cloud profile sampled at two horizontal speeds by the VGA compositor.
+from random import Random
+rng = Random(1902)
+def profile(knots, noise):
+    values = []
+    for (a, h), (b, end) in zip(knots, knots[1:]):
+        for x in range(a,b):
+            v = round(h+(end-h)*(x-a)/(b-a))
+            values.append(v + rng.randint(-noise,noise))
+    return values
+
+far = profile([(0,110),(27,98),(62,124),(83,107),(111,130),(147,100),
+               (160,111),(177,99),(194,119),(209,111),(227,127),(250,118),
+               (266,105),(276,110),(294,96),(320,116)],1)
+mid = profile([(0,125),(28,115),(54,130),(96,110),(118,119),(149,115),
+               (170,135),(194,127),(217,141),(241,133),(276,116),(296,127),(320,106)],1)
+near = profile([(0,130),(54,148),(88,126),(138,133),(175,151),(213,157),
+                (236,154),(262,146),(286,137),(320,126)],1)
+for pos in [*range(1,155,4), 157,161,165,172,178,181,258,267,278,280,287,290,297,300,306,312,315,318]:
+    height = rng.randint(3,12)
+    for dx in range(-1,2):
+        near[pos+dx] -= height if not dx else height//3
+cloud = profile([(0,0),(4,0),(5,2),(10,2),(13,4),(16,3),(20,8),(26,9),
+                 (29,13),(35,13),(38,9),(44,8),(48,4),(59,3),(62,1),(71,1),
+                 (72,0),(79,0),(80,1),(89,1),(90,0),(109,0),(110,2),
+                 (123,2),(127,4),(132,4),(135,7),(142,7),(145,5),(154,4),
+                 (158,2),(172,1),(173,0),(190,0),(191,1),(201,1),(202,0),
+                 (215,0),(216,1),(222,1),(224,3),(229,3),(233,1),(243,1),
+                 (244,0),(320,0)],0)
+def column(i):
+    assert all(0 <= layer[i] < 160 for layer in (far,mid,near))
+    return cloud[i]<<24 | far[i]<<16 | mid[i]<<8 | near[i]
+(font.parent/'dusk.mem').write_bytes(''.join(f'{column(i):07x}\n' for i in range(320)).encode())

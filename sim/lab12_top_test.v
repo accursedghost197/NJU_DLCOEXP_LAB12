@@ -430,6 +430,14 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
             expect_text(127,12,'h17,"Desktop");
             expect_text(8,6,'h41,"Files");
             capture_frame("desktop_rgb.hex");
+`ifdef DUSK_PREVIEW
+            $writememh("home_cells.hex",dut.screen.cells);
+            $writememh("home_history.hex",dut.screen.history);
+`endif
+            type_text("w"); repeat(18000) @(posedge dut.clk);
+            if (!dut.screen.paused) $fatal(1,"desktop pause");
+            type_text("w"); repeat(18000) @(posedge dut.clk);
+            if (dut.screen.paused) $fatal(1,"desktop play");
             garden_tests;
 `ifdef GARDEN_ONLY
             $finish;

@@ -133,3 +133,68 @@ module visual_test;
         $finish;
     end
 endmodule
+
+// With DUSK_PREVIEW, replay the launcher's text memory from lab12_top_test.
+// Render one full scan per eight real frames at the board's 25 MHz rate.
+module dusk_test;
+    reg clk=0,reset=1,we=0,audio=0;
+    reg [31:0] control=0;
+    reg [9:0] x=0,y=0;
+    always #5 clk=~clk;
+    wire [11:0] rgb;
+    vga_mmio screen(.clk(clk),.reset(reset),.valid(1'b1),.skip(1'b1),.link(1'b0),
+        .music_clk(clk),.music_active(audio),.music_write(1'b0),.music_addr(12'd0),
+        .music_data(16'd0),.music_cursor(16'd0),.x(x),.y(y),.screen_write(1'b0),
+        .first_write(1'b0),.cursor_write(we),.theme_write(1'b0),.address(15'd0),
+        .write_data(control),.aligned(32'd0),.lanes(4'd0),.rgb(rgb),.read_pair());
+
+    task set_cursor;
+        input [31:0] value;
+        begin
+            x=0; y=0; we=1; control=value;
+            @(negedge clk);
+            we=0; x=639; y=479;
+        end
+    endtask
+    integer fp,n,i;
+    initial begin
+        repeat(3) @(negedge clk);
+        reset=0;
+        set_cursor(32'h1c000);
+        repeat(8) @(negedge clk);
+        if (screen.wallpaper.frame!==8) $fatal(1,"frame advance");
+        set_cursor(32'h3c000);
+        repeat(12) @(negedge clk);
+        if (screen.wallpaper.frame!==8) $fatal(1,"paused");
+        set_cursor(32'hc000);
+        repeat(12) @(negedge clk);
+        if (screen.wallpaper.frame!==8) $fatal(1,"outside home");
+        audio=1;
+        set_cursor(32'h1c000);
+        repeat(12) @(negedge clk);
+        if (screen.wallpaper.frame!==8) $fatal(1,"audio");
+        audio=0;
+        @(negedge clk);
+        if (screen.wallpaper.frame!==9) $fatal(1,"resume");
+`ifdef DUSK_PREVIEW
+        $readmemh("home_cells.hex",screen.cells);
+        $readmemh("home_history.hex",screen.history);
+        fp=$fopen("dusk_rgb.hex","w");
+        for (n=0;n<48;n=n+1) begin
+            for (i=0;i<=307200;i=i+1) begin
+                x=i%640; y=i/640;
+                @(negedge clk);
+                if (i) begin
+                    if ((^rgb)===1'bx) $fatal(1,"undefined pixel %d",i-1);
+                    $fdisplay(fp,"%03x",rgb);
+                end
+            end
+            x=639; y=479;
+            repeat(7) @(negedge clk);
+        end
+        $fclose(fp);
+`endif
+        $display("PASS dusk_test: pause, desktop isolation, audio and resume");
+        $finish;
+    end
+endmodule

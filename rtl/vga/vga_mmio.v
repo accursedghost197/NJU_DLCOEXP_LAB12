@@ -42,7 +42,7 @@ module vga_mmio(
     // synthesis translate_on
     reg [6:0] first_row;
     reg [15:0] cursor;
-    reg show_mascot;
+    reg show_mascot, paused;
     reg [1:0] theme;
     reg [23:0] blink;
     always @(posedge clk) begin
@@ -50,6 +50,7 @@ module vga_mmio(
             first_row <= 0;
             cursor <= 0;
             show_mascot <= 0;
+            paused <= 0;
             theme <= 0;
             blink <= 0;
         end else begin
@@ -58,6 +59,7 @@ module vga_mmio(
             if (cursor_write) begin
                 cursor <= write_data[15:0];
                 show_mascot <= write_data[16];
+                paused <= write_data[17];
             end
             blink <= blink + 1'b1;
         end
@@ -194,8 +196,23 @@ module vga_mmio(
         opaque_q <= in_sprite_d && index_d!=0;
         sprite_q <= fur[index_d];
     end
+    // Only desktop blanks use the sky. Text, opaque sprites and Audio win.
+    wire home=show_mascot && !music_active;
+    wire [11:0] dusk_rgb;
+    dusk wallpaper(.clk(clk),.reset(reset),.valid(valid),.active(home),
+                   .paused(paused),.x(x),.y(y),.rgb(dusk_rgb));
+    reg home_d,home_q,wall_q,shadow_q;
+    always @(posedge clk) begin
+        home_d<=home;
+        home_q<=home_d;
+        wall_q<=cell_data==16'hff20;
+        shadow_q<=cell_data==16'hee20;
+    end
     assign rgb = splash ? splash_rgb : !enabled_q ? bg :
                  opaque_q ? sprite_q :
+                 home_q && inside_q && wall_q ? dusk_rgb :
+                 home_q && inside_q && shadow_q ?
+                    {1'b0,dusk_rgb[11:9],1'b0,dusk_rgb[7:5],1'b0,dusk_rgb[3:1]} :
                  inside_q && |paper_q ? palette(desktop_color) :
                  inside_q && cursor_q ? accent :
                  inside_q && (glyph[dot_q] ^ selected_q) ? color : line_q==0 ? header : bg;
