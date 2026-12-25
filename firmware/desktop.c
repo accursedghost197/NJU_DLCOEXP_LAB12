@@ -11,7 +11,7 @@
 #include "trace.h"
 #include "perf.h"
 
-enum { HOME_SCREEN=1, FILES, TITLE_ROW=127, PAGE=14, MAX_NAME=60 };
+enum { HOME_SCREEN=1, FILES, GARDEN, TITLE_ROW=127, PAGE=14, MAX_NAME=60 };
 enum { MKDIR=20, COPY=27, MOVE, REMOVE, DELETE_FILE, DIRECTORY=72 };
 enum { NEW_FILE=1, NEW_FOLDER, RENAME, PASTE, CONFIRM };
 enum { TEXT, FOLDER, IMAGE, VIDEO, SOURCE };
@@ -88,9 +88,9 @@ static void wallpaper_draw(void) {
         for (unsigned x=0;x<70;++x) TEXT_CELLS[(y<<7)+x]=wallpaper[y][x];
 }
 static void card(unsigned i) {
-    static const char *const labels[]={"Files","Terminal","Monitor","Trace","Devices","Display","Audio"};
-    static const unsigned char colors[]={GOLD,MINT,CORAL,ICE,LILAC,GOLD,MINT};
-    unsigned x=i==6?30:3+14*(i&1),y=i==6?4:4+7*(i>>1),bg=i==app?MINT:NIGHT;
+    static const char *const labels[]={"Files","Terminal","Monitor","Trace","Devices","Display","Audio","2048"};
+    static const unsigned char colors[]={GOLD,MINT,CORAL,ICE,LILAC,GOLD,MINT,CORAL};
+    unsigned x=i>=6?30:3+14*(i&1),y=4+7*(i>=6?i-6:i>>1),bg=i==app?MINT:NIGHT;
     fill(x+1,y+1,12,6,SHADOW);
     fill(x,y,12,6,bg);
     cell(x+1,y,'1'+i,i==app?NIGHT:colors[i],bg);
@@ -102,11 +102,103 @@ static void home(void) {
     screen=HOME_SCREEN;
     wallpaper_draw();
     label(3,2,"  APPLICATIONS  ",WHITE,PLUM);
-    for (unsigned i=0;i<7;++i) card(i);
+    for (unsigned i=0;i<8;++i) card(i);
     fill(0,27,70,2,NIGHT);
     label(3,27,"Arrows / Tab   Select        Enter   Launch        Esc   Terminal",MINT,NIGHT);
-    label(3,28,"F   Files       A   Audio       T   Terminal       1 - 7   Launch",ICE,NIGHT);
+    label(3,28,"F   Files       A   Audio       T   Terminal       1 - 8   Launch",ICE,NIGHT);
     VGA_CURSOR=VGA_ENABLED|VGA_HIDE_CURSOR|VGA_MASCOT;
+}
+// Tile Garden. Store powers of two as exponents, zero denotes open ground.
+static unsigned char tiles[16];
+static unsigned score, peak, seed, held, ended;
+static void plant(void) {
+    seed^=seed<<13; seed^=seed>>17; seed^=seed<<5;
+    unsigned n=0;
+    for (unsigned i=0;i<16;++i) if (!tiles[i]) ++n;
+    if (!n) return;
+    unsigned slot=seed%n;
+    for (unsigned i=0;i<16;++i) if (!tiles[i] && !slot--) {
+        unsigned v=1+((seed>>29)==0);
+        tiles[i]=v;
+        if (peak<v) peak=v;
+        return;
+    }
+}
+static int slide(unsigned dir) {
+    // Read each lane from its leading edge. Consume each pair only once.
+    int changed=0, step=dir<8?4:1;
+    int back=dir==4 || dir==16;
+    for (int lane=0;lane<4;++lane) {
+        int base=step==4?lane:lane*4;
+        if (back) base+=3*step;
+        int stride=back?-step:step;
+        unsigned char line[4];
+        unsigned n=0,k=0;
+        for (int j=0;j<4;++j) {
+            unsigned v=tiles[base+j*stride];
+            if (v) line[n++]=v;
+        }
+        for (int j=0;j<4;++j) {
+            unsigned v=k<n?line[k++]:0;
+            if (k<n && line[k]==v) {
+                ++k; ++v; score+=1u<<v;
+                if (v>peak) peak=v;
+            }
+            int pos=base+j*stride;
+            if (tiles[pos]!=v) changed=1;
+            tiles[pos]=v;
+        }
+    }
+    return changed;
+}
+static int blocked(void) {
+    for (unsigned i=0;i<16;++i)
+        if (!tiles[i] || ((i&3) && tiles[i]==tiles[i-1]) ||
+            (i>=4 && tiles[i]==tiles[i-4])) return 0;
+    return 1;
+}
+static void garden_draw(void) {
+    static const unsigned char shade[]={BLUE,ICE,MINT,GOLD,CORAL,LILAC,ROSE,GREEN,PURPLE,STEEL,PLUM,GOLD};
+    for (unsigned i=0;i<16;++i) {
+        unsigned x=4+10*(i&3),y=3+6*(i>>2),v=tiles[i],bg=shade[v];
+        fill(x,y,9,5,bg);
+        if (v) {
+            static const char *const faces[]={"","2","4","8","16","32","64","128","256","512","1024","2048"};
+            const char *s=faces[v];
+            label(x+(10-len(s))/2,y+2,s,v>=6 && v<11?WHITE:NIGHT,bg);
+        }
+    }
+    fill(47,4,20,21,NIGHT);
+    label(48,4,"SCORE",MINT,NIGHT); number(64,6,score,NIGHT);
+    label(48,9,"PEAK",GOLD,NIGHT); number(64,11,1u<<peak,NIGHT);
+    label(48,15,ended?(peak==11?"GARDEN BLOOMS":"NO MOVES"):"GOAL   2048",ended?GOLD:WHITE,NIGHT);
+    label(48,19,ended?"CENTER  Restart":"D-PAD   Move",ICE,NIGHT);
+    label(48,21,"R       Restart",ICE,NIGHT);
+    label(48,23,"Esc     Desktop",ICE,NIGHT);
+}
+static void garden_open(void) {
+    screen=GARDEN;
+    VGA_CURSOR=VGA_ENABLED|VGA_HIDE_CURSOR;
+    fill(0,0,70,29,NIGHT);
+    fill(0,TITLE_ROW,70,1,NIGHT);
+    label(3,TITLE_ROW,"MYOS   /   TILE GARDEN",MINT,NIGHT);
+    fill(3,2,41,25,SHADOW);
+    held=REG32(0x00700004);
+    seed=MILLIS|1;
+    score=peak=ended=0;
+    for (unsigned i=0;i<16;++i) tiles[i]=0;
+    plant(); plant();
+    garden_draw();
+}
+static void garden_poll(void) {
+    unsigned b=REG32(0x00700004), prior=held;
+    held=b;
+    if (!b || prior || (b&(b-1))) return;
+    if (ended) { if (b==1) garden_open(); return; }
+    if (b==1 || !slide(b)) return;
+    if (peak<11) plant();
+    ended=peak==11 || blocked();
+    garden_draw();
 }
 static void message(const char *s) {
     fill(3,22,64,1,NIGHT);
@@ -201,6 +293,7 @@ static void open_file(unsigned type) {
     else fs_command("edit",path);
 }
 static void launch(void) {
+    if (app==7) { garden_open(); return; }
     if (app==6) { music_open(); return; }
     if (!app) { files(); return; }
     if (app==1) { leave(); return; }
@@ -351,23 +444,27 @@ int desktop_key(unsigned event) {
         return 1;
     }
     unsigned k=event&255,ch=k|32,old=app;
-    if (screen==FILES) manage(k,ch,event&CTRL);
+    if (screen==GARDEN) {
+        if (k==ESC || ((event&CTRL) && ch=='c')) home();
+        else if (ch=='r' && !(event&CTRL)) garden_open();
+    }
+    else if (screen==FILES) manage(k,ch,event&CTRL);
     else if (k==ESC || (!(event&CTRL) && ch=='t') || ((event&CTRL) && ch=='c')) leave();
     else if ((ch=='a' || k=='7') && !(event&CTRL)) music_open();
-    else if (!(event&CTRL) && (k=='\r' || ch=='f' || (k>='1' && k<='6'))) {
+    else if (!(event&CTRL) && (k=='\r' || ch=='f' || (k>='1' && k<='8'))) {
         if (ch=='f') app=0;
         else if (k!='\r') app=k-'1';
         launch();
     } else {
         if (k==LEFT || k==RIGHT) {
-            if (app==6) app=k==LEFT?1:0;
-            else if ((app==1 && k==RIGHT) || (!app && k==LEFT)) app=6;
+            if (app>=6) app=2*(app-6)+(k==LEFT);
+            else if (app<4 && (app&1)==(k==RIGHT)) app=6+(app>>1);
             else app^=1;
         }
-        else if (app==6 && (k==UP || k==DOWN)) app=k==UP?5:3;
+        else if (app>=6 && (k==UP || k==DOWN)) app^=1;
         else if (k==UP) app=(app+4)%6;
         else if (k==DOWN) app=(app+2)%6;
-        else if (k=='\t') app=(app+((event&SHIFT)?6:1))%7;
+        else if (k=='\t') app=(app+((event&SHIFT)?7:1))&7;
         else return 1;
         card(old); card(app);
     }
@@ -412,6 +509,7 @@ static int directory(void) {
 }
 void desktop_poll(void) {
     if (!screen) return;
+    if (screen==GARDEN) { garden_poll(); return; }
     if (child) {
         if (trace_active() || devices_active() || perf_active() || media_active() || fs_busy()) return;
         // A monitor network test can finish after its window is closed.

@@ -13,7 +13,8 @@ static uint32_t cursor,seconds,link_status=3;
 #define TEXT_WORDS display.words
 #define VGA_CURSOR cursor
 #define TIMER_SECONDS seconds
-#define REG32(a) link_status
+static uint32_t pad;
+#define REG32(a) ((a)==0x00700004 ? pad : link_status)
 #include "../../firmware/desktop.c"
 
 unsigned char net_data[1201];
@@ -84,9 +85,39 @@ int main(void) {
     link_status=0;
     desktop_open(0,"");
     key('a'); assert(studio==1);
-    key(SHIFT|'\t'); assert(app==6);
+    key(SHIFT|'\t'); assert(app==7);
+    key('\r'); assert(screen==GARDEN && overlay && !(cursor&VGA_MASCOT));
+    memset(tiles,0,sizeof tiles);
+    tiles[0]=tiles[1]=tiles[2]=tiles[3]=1;
+    assert(slide(8) && score==8 && tiles[0]==2 && tiles[1]==2 && !tiles[2] && !tiles[3]);
+    assert(slide(16) && score==16 && tiles[3]==3);
+    assert(!slide(2) && slide(4) && tiles[15]==3 && slide(2) && tiles[3]==3);
+    unsigned before=seed;
+    pad=16; desktop_poll(); assert(seed==before);
+    pad=0; desktop_poll(); pad=8; desktop_poll();
+    assert(seed!=before && tiles[0]==3);
+    before=seed; desktop_poll(); assert(seed==before);
+    for (int i=0;i<16;++i) tiles[i]=1+((i+i/4)&1);
+    assert(blocked()); tiles[0]=tiles[1]; assert(!blocked());
+    // Last space fills with 2 or 4. Neither can merge with its neighbours.
+    for (int i=0;i<16;++i) tiles[i]=3+((i+i/4)&1);
+    tiles[0]=tiles[1]=1; tiles[2]=5; tiles[3]=6;
+    pad=0; desktop_poll(); pad=8; desktop_poll();
+    assert(ended && blocked() && peak<11);
+    key('r'); assert(!ended && !score);
+    memset(tiles,0,sizeof tiles); tiles[0]=tiles[3]=10;
+    pad=0; desktop_poll(); pad=8; desktop_poll();
+    assert(ended && peak==11 && tiles[0]==11);
+    pad=0; desktop_poll(); pad=1; desktop_poll();
+    assert(!ended && score==0 && peak<=2);
+    pad=0; desktop_poll(); key(ESC); assert(app==7 && (cursor&VGA_MASCOT));
+    key(UP); assert(app==6);
     key('\r'); assert(studio==2 && overlay);
+    key('\t'); assert(app==7);
     key('\t'); assert(app==0);
+    key('8'); assert(screen==GARDEN); key('r'); key(ESC);
+    key(RIGHT); assert(app==2);
+    puts("PASS Tile Garden: 4 directions, single merges, score, hold, end, restart and desktop");
     key('7'); assert(studio==3);
     key(CTRL|'f'); assert(screen==HOME_SCREEN);
     key(CTRL|'t');

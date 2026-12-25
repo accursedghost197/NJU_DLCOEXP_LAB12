@@ -192,7 +192,7 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
                     if (x_q != pixels % 640 || y_q != pixels / 640)
                         $fatal(1,"scanout order at pixel %0d",pixels);
                     if (y_q == 4 && x_q >= 14 && x_q < 23 &&
-                        filename!="desktop_rgb.hex" && filename!="files_rgb.hex") begin
+                        filename!="desktop_rgb.hex" && filename!="files_rgb.hex" && filename!="garden_rgb.hex") begin
                         expected = title_row[x_q-14] ? 12'heff : 12'h245;
                         if ({r,g,b} !== expected) $fatal(1,"title glyph pixel %0d",x_q);
                     end
@@ -393,6 +393,35 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
             if (!auto_en) repeat (3500) @(posedge dut.clk);
         end
     endtask
+    task garden_tests;
+        integer move, j, occupied;
+        reg [15:0] value;
+        begin
+            expect_text(15,34,'h17,"2048");
+            type_text("8");
+            wait(!dut.screen.show_mascot);
+            repeat(100000) @(posedge dut.clk);
+            expect_text(127,3,'h14,"MYOS   /   TILE GARDEN");
+            expect_text(19,48,'h1d,"D-PAD   Move");
+            for (move=0;move<8;move=move+1) begin
+                buttons=2<<(move%4);
+                repeat(70000) @(posedge dut.clk);
+                buttons=0;
+                repeat(5000) @(posedge dut.clk);
+            end
+            occupied=0;
+            for (j=0;j<16;j=j+1) begin
+                value=screen_cell(3+6*(j/4),4+10*(j%4));
+                if (value[15:12]!=2) occupied=occupied+1;
+            end
+            if (occupied<3 || occupied>10) $fatal(1,"D-pad tile count %d",occupied);
+            capture_frame("garden_rgb.hex");
+            keys.kbd_sendcode('h76);
+            wait(dut.screen.show_mascot);
+            expect_text(15,34,'h41,"2048");
+            $display("PASS Tile Garden: desktop 8, direction pins, VGA, return");
+        end
+    endtask
     task desktop_tests;
         begin
             boot_reset(0);
@@ -401,6 +430,12 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
             expect_text(127,12,'h17,"Desktop");
             expect_text(8,6,'h41,"Files");
             capture_frame("desktop_rgb.hex");
+            garden_tests;
+`ifdef GARDEN_ONLY
+            $finish;
+`endif
+            page_key('h72); page_key('h74); repeat(18000) @(posedge dut.clk);
+            expect_text(8,6,'h41,"Files");
             page_key('h74); repeat(18000) @(posedge dut.clk);
             expect_text(8,19,'h41,"Terminal");
             type_text("f");
