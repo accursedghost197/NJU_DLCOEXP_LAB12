@@ -1,5 +1,8 @@
 `timescale 1ns/1ps
 module vga_mmio(
+`ifdef MYOS_DDR
+    input wire wall_valid,input wire [11:0] wall_rgb,
+`endif
     input wire clk, reset, valid, skip, link,
     input wire music_clk, music_active, music_write,
     input wire [11:0] music_addr,
@@ -213,11 +216,35 @@ module vga_mmio(
         wall_q<=cell_data==16'hff20;
         shadow_q<=cell_data==16'hee20;
     end
+`ifdef MYOS_DDR
+    // Card corners and top rim are resolved at VGA pixel pitch.
+    wire [9:0] cx=x>=275 ? x-275 : x>=158 ? x-158 : x-32;
+    wire [9:0] cy=y>=304 ? y-304 : y>=192 ? y-192 : y-80;
+    wire [9:0] edge_x=cx<54 ? cx : 107-cx;
+    wire [9:0] edge_y=cy<48 ? cy : 95-cy;
+    reg bevel_d,bevel_q,rim_d,rim_q,card_d,card_q;
+    always @(posedge clk) begin
+        card_d<=cx<108 && cy<96 && (x<275 || y<304);
+        card_q<=card_d;
+        bevel_d<=edge_x<7 && edge_y<7 && edge_x[3:0]+edge_y[3:0]<6;
+        bevel_q<=bevel_d;
+        rim_d<=cy==0; rim_q<=rim_d;
+    end
+    wire [11:0] landscape=wall_valid ? wall_rgb : dusk_rgb;
+    wire [11:0] glass=12'h112+{2'b0,landscape[11:10],2'b0,landscape[7:6],2'b0,landscape[3:2]};
+`else
+    wire [11:0] landscape=dusk_rgb;
+`endif
     assign rgb = splash ? splash_rgb : !enabled_q ? bg :
                  reaction_opaque ? reaction_rgb : opaque_q ? sprite_q :
-                 home_q && inside_q && wall_q ? dusk_rgb :
+                 `ifdef MYOS_DDR
+                 home_q && card_q && bevel_q ? landscape :
+                 home_q && card_q && rim_q ? (paper_q==4 ? 12'hcfe : 12'h99c) :
+                 home_q && card_q && paper_q==1 && desktop_color==1 ? glass :
+`endif
+                 home_q && inside_q && wall_q ? landscape :
                  home_q && inside_q && shadow_q ?
-                    {1'b0,dusk_rgb[11:9],1'b0,dusk_rgb[7:5],1'b0,dusk_rgb[3:1]} :
+                    {1'b0,landscape[11:9],1'b0,landscape[7:5],1'b0,landscape[3:1]} :
                  inside_q && |paper_q ? palette(desktop_color) :
                  inside_q && cursor_q ? accent :
                  inside_q && (glyph[dot_q] ^ selected_q) ? color : line_q==0 ? header : bg;

@@ -116,5 +116,24 @@ int main(void) {
     reply(0); MILLIS+=15000; media_poll();
     assert(!mode && !CONTROL && !strcmp(notice,"Decode timeout"));
     assert(!strcmp(media_error(),"Decode timeout"));
+    CONTROL=1u<<31; STATE=0;
+    assert(media_command("wall","campus.jpg") && net_data[0]==128);
+    put32(net_data,101); net_length=4; result=1; media_poll();
+    assert(CONTROL==57); CONTROL|=1u<<31;
+    media_poll(); assert(command==READY && net_length==10);
+    reply(SENT);
+    for (int i=0;i<15;i++) received[i]=~0u;
+    received[14]&=~(1u<<31);
+    MILLIS+=151; media_poll();
+    assert(command==READY && net_length==68 && net_data[64]==128 && get32(net_data+8)==0);
+    reply(SENT); STATE=0x1ffff; media_poll();
+    assert(!mode && !strcmp(notice,"Wallpaper set. Open desktop"));
+    assert(media_command("wall","off") && CONTROL==64);
+    CONTROL=1u<<31;
+    assert(media_command("play","hd clip.mp4") && net_data[0]==138);
+    media_key(ESC); CONTROL=1u<<31;
+    assert(media_command("play","clip.mp4") && net_data[0]==84);
+    media_key(ESC);
+    puts("PASS DDR client: quality, selective repair, wall, native video");
     puts("PASS media client: pause, resume, timeout, vblank ACK, EOF, missing mask, heartbeat, Ctrl+C and disconnect");
 }

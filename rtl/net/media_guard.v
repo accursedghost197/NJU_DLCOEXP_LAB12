@@ -58,7 +58,7 @@ module media_guard(
         end else if (index>=42 && index+1==34+udp_len)
             udp_sum<=plus(udp_sum,{data,8'b0});
     end
-    assign valid=!invalid && size>=66 && size<=1266 && ip_len==size-14 &&
+    assign valid=!invalid && size>=66 && size<=1346 && ip_len==size-14 &&
                  udp_len==size-34 && payload_len==size-66 && fragment<fragments &&
                  ip_sum==16'hffff && udp_sum==16'hffff;
 endmodule

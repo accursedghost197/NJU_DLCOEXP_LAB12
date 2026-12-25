@@ -98,8 +98,20 @@ try {
   await once(control,'listening')
   media.bind(MEDIA,'127.0.0.2')
   await once(media,'listening')
+  const hd=new Map()
   media.on('message',(p,peer)=>{
     assert.equal(peer.port,MEDIA)
+    if (p.length===1304) {
+      assert.equal(p.readUInt32BE(4),0x01280002)
+      assert.equal(p.readUInt16BE(18),480)
+      assert.equal(p.readUInt32BE(20),1280<<16)
+      assert.equal(p.readUInt32BE(8),session)
+      assert.equal(p.readUInt32BE(12),frame)
+      const index=p.readUInt16BE(16)
+      assert.ok(index<480)
+      if (index!==lost) hd.set(index,p.subarray(24))
+      return
+    }
     assert.equal(p.length,1224)
     assert.equal(p.readUInt32BE(),0x4c31324e)
     assert.equal(p.readUInt32BE(4),0x01280002)
@@ -187,6 +199,23 @@ try {
   cancelled.writeUInt32BE(seq)
   await rpc(CANCEL,cancelled)
   await rpc(READY,Buffer.concat([token,Buffer.alloc(6)]),'STALE STREAM')
+  await start('still.png',128)
+  lost=479
+  assert.equal(await ready(),0)
+  const until=performance.now()+3000
+  while(hd.size<479 && performance.now()<until) await delay(3)
+  assert.equal(hd.size,479)
+  const req=Buffer.alloc(68)
+  token.copy(req); req.writeUInt32BE(frame,4); req.writeUInt32BE(0x80000000,64)
+  lost=-1
+  assert.equal((await rpc(READY,req))[0],SENT)
+  while(hd.size<480 && performance.now()<until+1000) await delay(2)
+  assert.equal(hd.size,480)
+  for (const row of hd.values()) {
+    assert.equal(row.readUInt16LE(0),0)
+    assert.equal(row.readUInt16LE(640),0xf00)
+  }
+  console.log('PASS native 640x480 RGB444 UDP, selective repair of row 479')
   console.log('PASS UDP 4013 CRC and playback cadence with simulated vblank, cancel and stale stream')
 } finally {
   socket?.close()

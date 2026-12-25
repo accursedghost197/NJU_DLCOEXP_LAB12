@@ -1,5 +1,12 @@
 `timescale 1ns/1ps
 module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
+`ifdef MYOS_DDR
+    inout wire [15:0] ddr2_dq, inout wire [1:0] ddr2_dqs_p,ddr2_dqs_n,
+    output wire [12:0] ddr2_addr,output wire [2:0] ddr2_ba,
+    output wire ddr2_ras_n,ddr2_cas_n,ddr2_we_n,
+    output wire [0:0] ddr2_ck_p,ddr2_ck_n,ddr2_cke,ddr2_cs_n,ddr2_odt,
+    output wire [1:0] ddr2_dm,
+`endif
     input wire CLK100MHZ, PS2_CLK, PS2_DATA,
     input wire [15:0] SW,
     input wire BTNC,BTNU,BTND,BTNL,BTNR,
@@ -49,7 +56,20 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
     wire [14:0] pixel_addr;
     wire [7:0] pixel;
     wire [1:0] mode;
-    net_mmio network(.vsync(VGA_VS),.pixel_write(pixel_write),.front(front),
+    wire calibrated,drained,mem_fault,hd_write,hd_visible,hd_full,wall_valid,wall_page,hd_arm;
+    wire [21:0] hd_addr;
+`ifdef MYOS_DDR
+    localparam HAS_DDR=1;
+`else
+    localparam HAS_DDR=0;
+    assign calibrated=0;
+    assign drained=1;
+    assign mem_fault=0;
+`endif
+    net_mmio #(.HAS_DDR(HAS_DDR)) network(
+        .calibrated(calibrated),.drained(drained),.mem_fault(mem_fault),.hd_arm(hd_arm),
+        .hd_write(hd_write),.hd_visible(hd_visible),.hd_full(hd_full),
+        .wall_valid(wall_valid),.wall_page(wall_page),.hd_addr(hd_addr),.vsync(VGA_VS),.pixel_write(pixel_write),.front(front),
         .pixel_addr(pixel_addr),.pixel(pixel),.mode(mode),.clk(clk),.reset(reset),.eth_clk(eth_clk),.eth_reset(eth_reset),
         .link(link),.full100(full100),.crs(crs),.rxerr(rxerr),.rxd(rxd),
         .txen(ETH_TXEN),.txd(ETH_TXD),.address(address[15:0]),.write(net_write),
@@ -144,7 +164,57 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
     wire [11:0] plot;
     music_scope scope(.clk(clk),.reset(reset),.player(player),.wave(music_cursor[1]),
         .token(sample_token),.pcm(pcm),.x(x),.y(y),.cover(cover),.color(plot),.meter(level_leds));
-    vga_mmio screen(.skip(key_ready || auto_pipe[1] || running || loading || music_active),.link(link),.music_clk(eth_clk),.music_active(music_active),.music_write(music_write),
+    wire [11:0] base_rgb;
+`ifdef MYOS_DDR
+    wire [11:0] hd_rgb;
+    wire ui,ui_reset,calib,ref_clk,ref_raw,fb,feedback,locked;
+    wire [26:0] awaddr,araddr;
+    wire [7:0] arlen;
+    wire awvalid,awready,wvalid,wready,wlast,bvalid,arvalid,arready,rvalid,rlast;
+    wire [127:0] wdata,rdata;
+    wire [1:0] bresp,rresp;
+    MMCME2_BASE #(.CLKIN1_PERIOD(10.0),.CLKFBOUT_MULT_F(10.0),.CLKOUT0_DIVIDE_F(5.0))
+        ref_mmcm(.CLKIN1(CLK100MHZ),.CLKFBOUT(fb),.CLKFBIN(feedback),.CLKOUT0(ref_raw),
+                 .LOCKED(locked),.PWRDWN(1'b0),.RST(1'b0));
+    BUFG ref_feedback(.I(fb),.O(feedback));
+    BUFG ref_buf(.I(ref_raw),.O(ref_clk));
+    myos_ddr controller(
+        .ddr2_dq(ddr2_dq),.ddr2_dqs_n(ddr2_dqs_n),.ddr2_dqs_p(ddr2_dqs_p),
+        .ddr2_addr(ddr2_addr),.ddr2_ba(ddr2_ba),.ddr2_ras_n(ddr2_ras_n),
+        .ddr2_cas_n(ddr2_cas_n),.ddr2_we_n(ddr2_we_n),.ddr2_ck_p(ddr2_ck_p),
+        .ddr2_ck_n(ddr2_ck_n),.ddr2_cke(ddr2_cke),.ddr2_cs_n(ddr2_cs_n),
+        .ddr2_dm(ddr2_dm),.ddr2_odt(ddr2_odt),.sys_clk_i(CLK100MHZ),.clk_ref_i(ref_clk),
+        .sys_rst(!reset && locked),.ui_clk(ui),.ui_clk_sync_rst(ui_reset),
+        .init_calib_complete(calib),.aresetn(!ui_reset),
+        .app_sr_req(1'b0),.app_ref_req(1'b0),.app_zq_req(1'b0),
+        .s_axi_awaddr(awaddr),.s_axi_awlen(8'd79),.s_axi_awid(4'd0),.s_axi_awsize(3'd4),
+        .s_axi_awburst(2'd1),.s_axi_awcache(4'd0),.s_axi_awlock(1'b0),.s_axi_awprot(3'd0),
+        .s_axi_awqos(4'd0),.s_axi_awvalid(awvalid),.s_axi_awready(awready),
+        .s_axi_wdata(wdata),.s_axi_wstrb(16'hffff),.s_axi_wlast(wlast),
+        .s_axi_wvalid(wvalid),.s_axi_wready(wready),.s_axi_bvalid(bvalid),
+        .s_axi_bready(1'b1),.s_axi_bresp(bresp),
+        .s_axi_araddr(araddr),.s_axi_arlen(arlen),.s_axi_arid(4'd0),.s_axi_arsize(3'd4),
+        .s_axi_arburst(2'd1),.s_axi_arcache(4'd0),.s_axi_arlock(1'b0),.s_axi_arprot(3'd0),
+        .s_axi_arqos(4'd0),.s_axi_arvalid(arvalid),.s_axi_arready(arready),
+        .s_axi_rvalid(rvalid),.s_axi_rresp(rresp),.s_axi_rready(1'b1),.s_axi_rlast(rlast),.s_axi_rdata(rdata));
+    video_dma dma(.clk(clk),.reset(reset),.valid(valid),.vsync(VGA_VS),.x(x),.y(y),
+        .arm(hd_arm),.store(hd_write),.byte_addr(hd_addr),.data(pixel),.active(hd_visible),
+        .full(hd_full),.front(front),.wall_valid(wall_valid),.wall_page(wall_page),
+        .ready(calibrated),.drained(drained),.fault(mem_fault),.rgb(hd_rgb),
+        .ui(ui),.ui_reset(ui_reset),.calib(calib),
+        .awaddr(awaddr),.awvalid(awvalid),.awready(awready),.wdata(wdata),.wlast(wlast),
+        .wvalid(wvalid),.wready(wready),.bvalid(bvalid),.bresp(bresp),
+        .araddr(araddr),.arlen(arlen),.arvalid(arvalid),.arready(arready),.rdata(rdata),
+        .rvalid(rvalid),.rlast(rlast),.rresp(rresp));
+    assign rgb=hd_visible && calibrated && !mem_fault ? hd_rgb : base_rgb;
+`else
+    assign rgb=base_rgb;
+`endif
+    vga_mmio screen(
+`ifdef MYOS_DDR
+        .wall_valid(wall_valid && !mem_fault && calibrated && !hd_visible),.wall_rgb(hd_rgb),
+`endif
+        .skip(key_ready || auto_pipe[1] || running || loading || music_active),.link(link),.music_clk(eth_clk),.music_active(music_active),.music_write(music_write),
         .music_addr(music_addr),.music_data(music_data),.music_cursor(music_cursor),
         .clk(clk), .reset(reset), .valid(valid), .x(x), .y(y),
         .theme_write(store && !cpu_reset && !running && memop==2 && address==32'h00208008),
@@ -152,7 +222,7 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
         .address(address[14:0]), .write_data(write_data), .lanes(lanes), .aligned(aligned), .rgb(text_rgb),.read_pair(screen_read));
     media_scanout display(.clk(clk),.x(x),.y(y),.pixel_write(pixel_write),
         .pixel_addr(pixel_addr),.pixel(pixel),.front(front),.mode(mode),
-        .text_rgb(cover ? plot : text_rgb),.rgb(rgb));
+        .text_rgb(cover ? plot : text_rgb),.rgb(base_rgb));
     vga_ctrl vga(.pclk(clk), .reset(reset), .vga_data(rgb), .h_addr(x), .v_addr(y),
         .hsync(VGA_HS), .vsync(VGA_VS), .valid(valid), .vga_r(VGA_R), .vga_g(VGA_G), .vga_b(VGA_B));
 endmodule

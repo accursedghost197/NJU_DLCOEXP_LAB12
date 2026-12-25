@@ -18,7 +18,14 @@ enum { START=32, READY=33, HOLD=34, SENT=1, END_STREAM=2 };
 enum { OFF, BARS, STILL, VIDEO };
 static unsigned mode, waiting, token, frame, due, heartbeat, sent_at;
 static unsigned skipped, lost, retries, started, elapsed, pause_time;
-static unsigned progress;
+static unsigned progress,quality;
+enum { DDR=8, FULL=16, WALL=32 };
+#ifndef MEDIA_TEST
+#define RECEIVED(i) REG32(0x00500080u+4*(i))
+#else
+static unsigned received[15];
+#define RECEIVED(i) received[i]
+#endif
 static int receiving, paused, host_paused, requested_pause, timed;
 
 static int same(const char *a,const char *b) {
@@ -56,9 +63,29 @@ int media_command(const char *cmd,const char *arg) {
         CONTROL=2;
         return 1;
     }
-    if (same(cmd,"view")) fps=0;
+    unsigned hw=CONTROL;
+    if (same(cmd,"ddr")) {
+        term_print(hw>>31 ? ((hw>>30)&1 ? "DDR2 fault" : "DDR2 ready") : "DDR2 unavailable",RESULT);
+        if (hw&(1u<<29)) term_print("  Wallpaper loaded",RESULT);
+        term_newline();
+        return 1;
+    }
+    quality=(hw>>31) ? DDR : 0;
+    if (same(cmd,"wall")) {
+        if (same(arg,"off")) { CONTROL=64; return 1; }
+        if (!quality) { term_print("DDR2 not ready",ERROR_TEXT); term_newline(); return 1; }
+        quality|=WALL|FULL;
+        fps=0;
+    } else if (same(cmd,"view")) {
+        fps=0;
+        if (quality) quality|=FULL;
+    }
     else if (same(cmd,"play")) {
         fps=20;
+        if (arg[0]=='h' && arg[1]=='d' && arg[2]==' ') {
+            if (quality) quality|=FULL;
+            fps=10; arg+=3;
+        }
         if (*arg>='1' && *arg<='3' && arg[1]=='0' && arg[2]==' ') {
             fps=*arg=='1' ? 10:*arg=='3' ? 30:20;
             arg+=3;
@@ -71,7 +98,7 @@ int media_command(const char *cmd,const char *arg) {
         term_newline();
         return 1;
     }
-    net_data[0]=fps;
+    net_data[0]=fps|(quality&FULL ? 128 : quality ? 64 : 0);
     if (!net_file_request(START,n)) {
         term_print("Offline or busy",ERROR_TEXT);
         term_newline();
@@ -100,7 +127,7 @@ int media_key(unsigned event) {
             due+=duration;
             sent_at+=duration;
         }
-        CONTROL=paused ? 5:1;
+        CONTROL=quality|(paused ? 5:1);
         term_notice(paused ? "Paused":"");
     }
     return 1;
@@ -113,6 +140,12 @@ static void rpc(unsigned kind,unsigned size) {
 static void pull(unsigned missing) {
     put32(net_data,token);
     put32(net_data+4,frame);
+    if (quality && receiving) {
+        unsigned n=quality&FULL ? 15 : 4;
+        for (unsigned i=0;i<n;++i) put32(net_data+8+4*i,~RECEIVED(i));
+        rpc(READY,8+4*n);
+        return;
+    }
     net_data[8]=missing>>8;
     net_data[9]=missing;
     rpc(READY,10);
@@ -132,7 +165,7 @@ static void response(unsigned now) {
     if (kind==START) {
         if (net_length!=4 || !(token=get32(net_data))) { stop("Bad stream"); return; }
         SESSION=net_session();
-        CONTROL=1;
+        CONTROL=quality|1;
         frame=token;
         skipped=lost=elapsed=0;
         heartbeat=now;
@@ -164,6 +197,9 @@ void media_poll(void) {
     if (mode==OFF || mode==BARS) return;
     if ((LINK_STATUS&3)!=3) { stop("Link down"); return; }
     unsigned now=MILLIS;
+    if (quality && (!(CONTROL>>31) || (receiving && (CONTROL&(1u<<30))))) {
+        stop("DDR2 fault"); return;
+    }
     if (waiting) { response(now); return; }
     unsigned state=STATE;
     int displayed=!!(state&65536);
@@ -175,6 +211,7 @@ void media_poll(void) {
     }
     if (paused) return;
     if (displayed) {
+        if (quality&WALL) { stop("Wallpaper set. Open desktop"); return; }
         if (mode==STILL) return;
         ++frame;
         arm(now);
@@ -188,7 +225,11 @@ void media_poll(void) {
     // An intact frame is owned by scanout until its vertical-blank ACK.
     unsigned missing=(~state)&65535;
     if (!missing || (state&(1u<<18))) return;
-    if (now-sent_at < (mode==STILL ? 100u:26u)) return;
+    if (quality) {
+        unsigned wait=retries ? 40 : (quality&FULL ? 150 : 44);
+        if (now-sent_at<wait) return;
+        if (retries<(mode==STILL ? 6u:2u)) { ++retries; pull(0); return; }
+    } else if (now-sent_at < (mode==STILL ? 100u:26u)) return;
     if (mode==STILL) {
         if (++retries>5) stop("Image timed out");
         else pull(missing);

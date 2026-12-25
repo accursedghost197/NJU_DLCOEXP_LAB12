@@ -47,6 +47,10 @@ SW1、SW15 先置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线
 
 命令行最多 127 个可打印 ASCII 字符。板上剪贴板上限 511 字节，与电脑独立。多行粘贴到命令行时换行变空格。复位会清空草稿、回滚、命令历史和剪贴板。
 
+### DDR2 高清模式
+
+使用 `lab12_ddr.bit` 和新版主机服务。输入 `ddr` 检查校准。看到 `DDR2 ready` 后，运行 `wall /media/campus.jpg`，等待设置成功，再输入 `desktop`。用 `wall off` 恢复内置动态背景。图片用 `view /media/nju.png`，视频用 `play /media/nju.mp4` 或 `play hd /media/nju.mp4`。详见[高清模式指南](ddr.md)。
+
 ### 动态桌面
 
 输入 `desktop`，按 **G** 播放右下角角色表情。约 9.4 秒播完自动恢复，再按 G 可提前停止。离开桌面也会停止。

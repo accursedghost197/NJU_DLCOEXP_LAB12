@@ -1,8 +1,11 @@
 `timescale 1ns/1ps
 // CPU and MAC each own a port. A toggle transfers ownership only after
 // the entire frame has been stored. Data/length remain stable until ACK.
-module net_mmio(
+module net_mmio #(parameter HAS_DDR=0)(
     input wire clk, reset, eth_clk, eth_reset, link, full100, vsync,
+    input wire calibrated,drained,mem_fault,
+    output wire hd_write,hd_visible,hd_full,wall_valid,wall_page,hd_arm,
+    output wire [21:0] hd_addr,
     output wire pixel_write, front, output wire [14:0] pixel_addr,
     output wire [7:0] pixel, output wire [1:0] mode,
     input wire crs, rxerr, input wire [1:0] rxd,
@@ -25,7 +28,10 @@ module net_mmio(
     wire [31:0] media_control;
     reg media_select;
     assign pixel=media_data;
-    frame_rx frames(.clk(clk),.reset(reset),.vsync(vsync),.address(address),
+    frame_rx #(.HAS_DDR(HAS_DDR)) frames(
+        .calibrated(calibrated),.drained(drained),.mem_fault(mem_fault),.hd_arm(hd_arm),
+        .hd_write(hd_write),.hd_visible(hd_visible),.hd_full(hd_full),
+        .wall_valid(wall_valid),.wall_page(wall_page),.hd_addr(hd_addr),.clk(clk),.reset(reset),.vsync(vsync),.address(address),
         .write(write),.wdata(wdata),.read_data(media_control),.ready(media_ready),
         .size(media_length),.data(media_data),.rd_addr(media_addr),.pop(media_pop),
         .streaming(streaming),.pixel_write(pixel_write),.pixel_addr(pixel_addr),
@@ -97,7 +103,7 @@ module net_mmio(
     always @(posedge clk) begin
         window<=address[15:11];
         rx_data<=rx_ram[address[10:0]];
-        media_select<=address>=16'h24 && address<=16'h38;
+        media_select<=(address>=16'h24 && address<=16'h38) || (HAS_DDR && address[15:6]==10'd2);
         media_data<=media_ram[streaming ? media_addr : address[10:0]];
         if (write && address[15:11]==4 && !busy) tx_ram[address[10:0]]<=wdata[7:0];
     end

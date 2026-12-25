@@ -44,8 +44,10 @@ static const struct command { const char *name,*usage; } commands[]={
     {"rm","rm FILE              Review and confirm with Y or N"},
     {"audio","audio                Music studio, SW15 sound, Ctrl+C exits"},
     {"bars","bars                 Offline VGA test, Esc close"},
+    {"ddr","ddr                  DDR2 calibration and wallpaper"},
+    {"wall","wall FILE | off      Set or clear desktop background"},
     {"view","view FILE            View image, Esc close"},
-    {"play","play [10|20|30] FILE   GIF or video, Space pause, Esc exit"},
+    {"play","play [hd|10|20|30] FILE   GIF or video, Space pause, Esc exit"},
     {"ask","ask QUESTION | ask + FOLLOWUP | ask /new   Y/N review edits"},
     {"askfile","askfile FILE         Y/N confirm sending text"},
     {"asksave","asksave NAME.txt     Save completed answer in /notes"},
@@ -90,9 +92,9 @@ static void help(const char *arg) {
         "  net echo TEXT    net test [N]    ping host",
         "FILES       pwd    ls    cd    mkdir    cat    edit",
         "  cp SRC DEST    mv SRC DEST    rm FILE    grep WORD FILE",
-        "MEDIA       bars    view FILE    play [10|20|30] FILE    audio",
+        "MEDIA     ddr  wall FILE  bars  view FILE  play [hd] FILE  audio",
         "  Space pause / resume     Esc exit     desktop    files [DIR]",
-        "CODEX       ask QUESTION    ask + MORE    ask /new",
+        "CODEX       ask QUESTION       ask + MORE         ask /new",
         "  askfile FILE    asksave NAME.txt    Y/N review changes",
         "RV32I       build NAME    load NAME    run NAME    netboot NAME",
         "  apps      new NAME    src NAME    Tab completes program names"
@@ -104,7 +106,7 @@ static void system_info(void) {
     line("Terminal   64 KiB ROM       64 KiB RAM",RESULT);
     line("Audio      RV32IM 50 MHz    64/128 KiB        22050 Hz   SW15",RESULT);
     line("Apps       32 KiB code      32 KiB data       5 s watchdog",RESULT);
-    line("Video      640x480          68x29 text        160x120 RGB332",RESULT);
+    line("Video      640x480 VGA      68x29 text        ddr for status",RESULT);
     term_print("Uptime     ",RESULT); term_unsigned(TIMER_SECONDS);
     term_print(" s   cwd ",RESULT); line(fs_cwd(),NORMAL);
     net_command("status"); term_newline();
@@ -216,9 +218,10 @@ void shell_tab(void) {
             if (*second) { while (*second==' ') ++second; arg=second; }
             else if (eq(cmd,"grep")) return;
         }
+        if (eq(cmd,"play") && arg[0]=='h' && arg[1]=='d' && arg[2]==' ') arg+=3;
         if (eq(cmd,"play") && *arg>='1' && *arg<='3' && arg[1]=='0' && arg[2]==' ') arg+=3;
         if (pair || eq(cmd,"files") || eq(cmd,"cd") || eq(cmd,"ls") || eq(cmd,"cat") || eq(cmd,"edit") ||
-            eq(cmd,"mkdir") || eq(cmd,"rm") || eq(cmd,"view") || eq(cmd,"play") || eq(cmd,"askfile")) {
+            eq(cmd,"mkdir") || eq(cmd,"rm") || eq(cmd,"wall") || eq(cmd,"view") || eq(cmd,"play") || eq(cmd,"askfile")) {
             if (ask_busy() || fs_busy() || net_busy()) term_notice("Busy");
             else fs_complete(arg,eq(cmd,"cd") || eq(cmd,"files"));
         } else term_notice("No completion here");
