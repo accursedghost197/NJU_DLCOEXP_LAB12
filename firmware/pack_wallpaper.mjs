@@ -7,8 +7,8 @@ import {resolve} from 'node:path'
 const src=process.argv[2]
 if (!src) throw Error('Usage: node firmware/pack_wallpaper.mjs cutout.png')
 const pixels=execFileSync('ffmpeg',['-loglevel','error','-i',resolve(src),
-  '-vf','scale=128:128:flags=area','-frames:v','1','-f','rawvideo','-pix_fmt','rgba','pipe:1'])
-if (pixels.length!==128*128*4) throw Error('Incomplete frame')
+  '-vf','scale=256:256:flags=area','-frames:v','1','-f','rawvideo','-pix_fmt','rgba','pipe:1'])
+if (pixels.length!==256*256*4) throw Error('Incomplete frame')
 const colors=new Map()
 const frame=[]
 for (let i=0;i<pixels.length;i+=4) {
@@ -51,6 +51,21 @@ function write(name,words,width) {
   writeFileSync(new URL('../rtl/vga/'+name+'.mem',import.meta.url),
     words.map(v=>v.toString(16).padStart(width,'0')).join('\n')+'\n')
 }
-write('mascot',frame.map(b=>b?.index??0),2)
+// Omit fully transparent 32x32 tiles. Each 16-tile bank uses three
+// 16Kx2 block RAMs. Tile zero is shared by all empty regions.
+const map=[], banks=Array(3*16384).fill(0)
+let next=1
+for (let ty=0;ty<8;ty++) for (let tx=0;tx<8;tx++) {
+  const tile=[]
+  for (let y=0;y<32;y++) for (let x=0;x<32;x++)
+    tile.push(frame[(32*ty+y)*256+32*tx+x]?.index??0)
+  if (!tile.some(Boolean)) { map.push(0); continue }
+  if (next>=48) throw Error('Sprite exceeds 47 opaque tiles')
+  map.push(next)
+  for (let i=0;i<1024;i++) banks[next*1024+i]=tile[i]
+  next++
+}
+write('mascot_map',map,2)
+for (let i=0;i<3;i++) write('mascot'+(i||''),banks.slice(i*16384,(i+1)*16384),2)
 write('mascot_palette',palette,3)
 console.log(groups.length,'opaque colors,',frame.filter(Boolean).length,'opaque pixels')

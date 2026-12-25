@@ -197,8 +197,13 @@ module lab12_top_test #(parameter BOOT_ONLY=0);
                         if ({r,g,b} !== expected) $fatal(1,"title glyph pixel %0d",x_q);
                     end
                     if (filename=="desktop_rgb.hex" && x_q>=354 && x_q<610 && y_q>=192 && y_q<448) begin
-                        addr=((y_q-192)>>1)*128+((x_q-354)>>1);
-                        index=dut.screen.mascot[addr];
+                        addr=dut.screen.sprite_map[((y_q-192)>>5)*8+((x_q-354)>>5)]*1024+
+                             ((y_q-192)%32)*32+((x_q-354)%32);
+                        case (addr>>14)
+                            0: index=dut.screen.mascot[addr];
+                            1: index=dut.screen.mascot1[addr-16384];
+                            default: index=dut.screen.mascot2[addr-32768];
+                        endcase
                         if (index!==0) begin
                             if ({r,g,b}!==dut.screen.fur[index]) $fatal(1,"mascot alignment %0d %0d",x_q,y_q);
                             covered=covered+1;

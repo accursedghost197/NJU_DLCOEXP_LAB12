@@ -10,7 +10,7 @@
 
 预览由 XSim 每四帧采集一次，测试在中途将模拟链路从 IDLE 切到 LINK。实板按实际连接状态显示。
 
-**Tile Garden**　输入 `desktop`，按 8 进入 4×4 数字合并游戏。用板上四个方向按钮移动，目标 2048。R 重开，Esc 回桌面。[游戏画面](build/garden.png)
+**Tile Garden**　输入 `desktop`，按 8 进入 4×4 数字合并游戏。新版 DDR2 位流支持方向键、WASD 和板上四个方向按钮，目标 2048。R 重开，Esc 回桌面。[游戏画面](build/garden.png)
 
 **离线音频工作台**　只需加载 [lab12_top.bit](build/lab12_top.bit)。终端输入 `audio` 或桌面按 7 / A，接音箱，SW15 拨到 1。在 `audio>` 输入 `play` 播放内置曲目、`synth` 调音色、`daw` 编排 12 轨循环。播放中按 W 看波形，V 看最近 32 段的峰值。LED 跟随音量，数码管显示分秒。退出后回到原界面。SW1 仍控制网络启动。[快速演示](docs/usage.md#离线音频工作台) · [整合设计](docs/audio.md)
 

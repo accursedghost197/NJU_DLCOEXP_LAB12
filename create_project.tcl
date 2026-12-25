@@ -18,7 +18,7 @@ set sources [glob [file join $project_dir board *.v]]
 foreach group {cpu soc keyboard vga net audio} {
     lappend sources {*}[glob [file join $project_dir rtl $group *.v]]
 }
-foreach image {font.mem dusk.mem reaction_map.mem reaction_tiles.mem mascot.mem mascot_palette.mem} {
+foreach image {font.mem dusk.mem reaction_map.mem reaction_tiles.mem mascot.mem mascot1.mem mascot2.mem mascot_map.mem mascot_palette.mem} {
     lappend sources [file join $project_dir rtl vga $image]
 }
 foreach item {program.mem data.mem audio_program.mem audio_data.mem} {

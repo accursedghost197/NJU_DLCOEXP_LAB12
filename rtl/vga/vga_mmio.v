@@ -186,6 +186,11 @@ module vga_mmio(
     // Two synchronous lookups match the cell and glyph pipeline. A zero
     // index leaves the landscape visible. Only the launcher sets bit 16.
     (* rom_style="block" *) reg [5:0] mascot[0:16383];
+    (* rom_style="block" *) reg [5:0] mascot1[0:16383],mascot2[0:16383];
+    (* rom_style="distributed" *) reg [5:0] sprite_map[0:63];
+    initial $readmemh("mascot_map.mem",sprite_map);
+    initial $readmemh("mascot1.mem",mascot1);
+    initial $readmemh("mascot2.mem",mascot2);
     (* rom_style="distributed" *) reg [11:0] fur[0:63];
     initial $readmemh("mascot.mem",mascot);
     initial $readmemh("mascot_palette.mem",fur);
@@ -196,12 +201,20 @@ module vga_mmio(
     desktop_reaction reaction(.clk(clk),.reset(reset),.valid(valid),.home(home),
         .toggle(cursor_write && write_data[18] && write_data[16]),
         .x(x),.y(y),.playing(playing),.opaque(reaction_opaque),.rgb(reaction_rgb));
-    reg [5:0] index_d;
+    // One source sample per VGA pixel. Empty tiles share a transparent bank entry.
+    wire [5:0] tile_id=sprite_map[{sy[7:5],sx[7:5]}];
+    wire [13:0] tile_addr={tile_id[3:0],sy[4:0],sx[4:0]};
+    reg [1:0] sprite_bank;
+    reg [5:0] index0,index1,index2;
+    wire [5:0] index_d=sprite_bank==0 ? index0 : sprite_bank==1 ? index1 : index2;
     reg in_sprite_d, opaque_q;
     reg [11:0] sprite_q;
     always @(posedge clk) begin
         in_sprite_d <= valid && home && !playing && sx<256 && sy<256;
-        index_d <= mascot[{sy[7:1],sx[7:1]}];
+        sprite_bank<=tile_id[5:4];
+        index0<=mascot[tile_addr];
+        index1<=mascot1[tile_addr];
+        index2<=mascot2[tile_addr];
         opaque_q <= in_sprite_d && index_d!=0;
         sprite_q <= fur[index_d];
     end
@@ -231,7 +244,7 @@ module vga_mmio(
         rim_d<=cy==0; rim_q<=rim_d;
     end
     wire [11:0] landscape=wall_valid ? wall_rgb : dusk_rgb;
-    wire [11:0] glass=12'h112+{2'b0,landscape[11:10],2'b0,landscape[7:6],2'b0,landscape[3:2]};
+    wire [11:0] glass=12'h123+{3'b0,landscape[11],3'b0,landscape[7],3'b0,landscape[3]};
 `else
     wire [11:0] landscape=dusk_rgb;
 `endif

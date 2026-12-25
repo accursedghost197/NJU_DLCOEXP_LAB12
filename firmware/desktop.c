@@ -180,6 +180,7 @@ static void garden_draw(void) {
     label(48,4,"SCORE",MINT,NIGHT); number(64,6,score,NIGHT);
     label(48,9,"PEAK",GOLD,NIGHT); number(64,11,1u<<peak,NIGHT);
     label(48,15,ended?(peak==11?"GARDEN BLOOMS":"NO MOVES"):"GOAL   2048",ended?GOLD:WHITE,NIGHT);
+    if (!ended) label(48,17,"Arrows / WASD",ICE,NIGHT);
     label(48,19,ended?"CENTER  Restart":"D-PAD   Move",ICE,NIGHT);
     label(48,21,"R       Restart",ICE,NIGHT);
     label(48,23,"Esc     Desktop",ICE,NIGHT);
@@ -198,15 +199,18 @@ static void garden_open(void) {
     plant(); plant();
     garden_draw();
 }
-static void garden_poll(void) {
-    unsigned b=REG32(0x00700004), prior=held;
-    held=b;
-    if (!b || prior || (b&(b-1))) return;
+static void garden_move(unsigned b) {
     if (ended) { if (b==1) garden_open(); return; }
     if (b==1 || !slide(b)) return;
     if (peak<11) plant();
     ended=peak==11 || blocked();
     garden_draw();
+}
+static void garden_poll(void) {
+    unsigned b=REG32(0x00700004), prior=held;
+    held=b;
+    if (!b || prior || (b&(b-1))) return;
+    garden_move(b);
 }
 static void message(const char *s) {
     fill(3,22,64,1,NIGHT);
@@ -454,7 +458,13 @@ int desktop_key(unsigned event) {
     unsigned k=event&255,ch=k|32,old=app;
     if (screen==GARDEN) {
         if (k==ESC || ((event&CTRL) && ch=='c')) home();
-        else if (ch=='r' && !(event&CTRL)) garden_open();
+        else if (!(event&CTRL)) {
+            if (ch=='r') garden_open();
+            else if (k==UP || ch=='w') garden_move(2);
+            else if (k==DOWN || ch=='s') garden_move(4);
+            else if (k==LEFT || ch=='a') garden_move(8);
+            else if (k==RIGHT || ch=='d') garden_move(16);
+        }
     }
     else if (screen==FILES) manage(k,ch,event&CTRL);
     else if (k==ESC || (!(event&CTRL) && ch=='t') || ((event&CTRL) && ch=='c')) leave();
