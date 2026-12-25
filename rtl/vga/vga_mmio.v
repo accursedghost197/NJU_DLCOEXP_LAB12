@@ -1,6 +1,8 @@
 `timescale 1ns/1ps
 module vga_mmio(
 `ifdef MYOS_DDR
+    input wire [8:0] clip_count,output wire [8:0] clip_slot,
+    input wire [12:0] clip_sprite,
     input wire wall_valid,input wire [11:0] wall_rgb,
 `endif
     input wire clk, reset, valid, skip, link,
@@ -198,9 +200,43 @@ module vga_mmio(
     wire home=show_mascot && !music_active;
     wire playing,reaction_opaque;
     wire [11:0] reaction_rgb;
+    wire toggle_g=cursor_write && write_data[18] && write_data[16];
+    wire legacy_play,legacy_opaque;
+    wire [11:0] legacy_rgb;
+`ifdef MYOS_DDR
+    wire cached=|clip_count;
+    reg pending_g,clip_play;
+    reg [8:0] clip_frame;
+    reg [2:0] scans;
+    assign clip_slot=clip_play ? 9'd16+clip_frame : 0;
+    always @(posedge clk) begin
+        if (reset || !home || !cached) begin
+            pending_g<=0; clip_play<=0; clip_frame<=0; scans<=0;
+        end else if (valid && x==639 && y==479) begin
+            pending_g<=0;
+            if (pending_g ^ toggle_g) begin
+                clip_play<=!clip_play; clip_frame<=0; scans<=0;
+            end else if (clip_play) begin
+                if (scans==5) begin
+                    scans<=0;
+                    if (clip_frame+1'b1>=clip_count) clip_play<=0;
+                    else clip_frame<=clip_frame+1'b1;
+                end else scans<=scans+1'b1;
+            end
+        end else if (toggle_g) pending_g<=!pending_g;
+    end
+    assign playing=clip_play || legacy_play;
+    assign reaction_opaque=clip_play ? clip_sprite[12] : legacy_opaque;
+    assign reaction_rgb=clip_play ? clip_sprite[11:0] : legacy_rgb;
+`else
+    wire cached=0;
+    assign playing=legacy_play;
+    assign reaction_opaque=legacy_opaque;
+    assign reaction_rgb=legacy_rgb;
+`endif
     desktop_reaction reaction(.clk(clk),.reset(reset),.valid(valid),.home(home),
-        .toggle(cursor_write && write_data[18] && write_data[16]),
-        .x(x),.y(y),.playing(playing),.opaque(reaction_opaque),.rgb(reaction_rgb));
+        .toggle(toggle_g && !cached),
+        .x(x),.y(y),.playing(legacy_play),.opaque(legacy_opaque),.rgb(legacy_rgb));
     // One source sample per VGA pixel. Empty tiles share a transparent bank entry.
     wire [5:0] tile_id=sprite_map[{sy[7:5],sx[7:5]}];
     wire [13:0] tile_addr={tile_id[3:0],sy[4:0],sx[4:0]};

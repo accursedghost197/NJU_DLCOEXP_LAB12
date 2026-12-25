@@ -57,7 +57,9 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
     wire [7:0] pixel;
     wire [1:0] mode;
     wire calibrated,drained,mem_fault,hd_write,hd_visible,hd_full,wall_valid,wall_page,hd_arm;
-    wire [21:0] hd_addr;
+    wire [26:0] hd_addr;
+    wire [8:0] clip_count,clip_slot;
+    wire [12:0] clip_sprite;
 `ifdef MYOS_DDR
     localparam HAS_DDR=1;
 `else
@@ -69,7 +71,7 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
     net_mmio #(.HAS_DDR(HAS_DDR)) network(
         .calibrated(calibrated),.drained(drained),.mem_fault(mem_fault),.hd_arm(hd_arm),
         .hd_write(hd_write),.hd_visible(hd_visible),.hd_full(hd_full),
-        .wall_valid(wall_valid),.wall_page(wall_page),.hd_addr(hd_addr),.vsync(VGA_VS),.pixel_write(pixel_write),.front(front),
+        .wall_valid(wall_valid),.wall_page(wall_page),.clip_count(clip_count),.hd_addr(hd_addr),.vsync(VGA_VS),.pixel_write(pixel_write),.front(front),
         .pixel_addr(pixel_addr),.pixel(pixel),.mode(mode),.clk(clk),.reset(reset),.eth_clk(eth_clk),.eth_reset(eth_reset),
         .link(link),.full100(full100),.crs(crs),.rxerr(rxerr),.rxd(rxd),
         .txen(ETH_TXEN),.txd(ETH_TXD),.address(address[15:0]),.write(net_write),
@@ -198,7 +200,7 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
         .s_axi_arqos(4'd0),.s_axi_arvalid(arvalid),.s_axi_arready(arready),
         .s_axi_rvalid(rvalid),.s_axi_rresp(rresp),.s_axi_rready(1'b1),.s_axi_rlast(rlast),.s_axi_rdata(rdata));
     video_dma dma(.clk(clk),.reset(reset),.valid(valid),.vsync(VGA_VS),.x(x),.y(y),
-        .arm(hd_arm),.store(hd_write),.byte_addr(hd_addr),.data(pixel),.active(hd_visible),
+        .clip_slot(clip_slot),.sprite(clip_sprite),.arm(hd_arm),.store(hd_write),.byte_addr(hd_addr),.data(pixel),.active(hd_visible),
         .full(hd_full),.front(front),.wall_valid(wall_valid),.wall_page(wall_page),
         .ready(calibrated),.drained(drained),.fault(mem_fault),.rgb(hd_rgb),
         .ui(ui),.ui_reset(ui_reset),.calib(calib),
@@ -212,6 +214,8 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000, WATCHDOG=125000000)(
 `endif
     vga_mmio screen(
 `ifdef MYOS_DDR
+        .clip_count(calibrated && !mem_fault ? clip_count : 9'd0),
+        .clip_slot(clip_slot),.clip_sprite(clip_sprite),
         .wall_valid(wall_valid && !mem_fault && calibrated && !hd_visible),.wall_rgb(hd_rgb),
 `endif
         .skip(key_ready || auto_pipe[1] || running || loading || music_active),.link(link),.music_clk(eth_clk),.music_active(music_active),.music_write(music_write),

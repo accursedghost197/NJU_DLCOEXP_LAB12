@@ -19,7 +19,7 @@ enum { OFF, BARS, STILL, VIDEO };
 static unsigned mode, waiting, token, frame, due, heartbeat, sent_at;
 static unsigned skipped, lost, retries, started, elapsed, pause_time;
 static unsigned progress,quality;
-enum { DDR=8, FULL=16, WALL=32 };
+enum { DDR=8, FULL=16, WALL=32, CLIP=128 };
 #ifndef MEDIA_TEST
 #define RECEIVED(i) REG32(0x00500080u+4*(i))
 #else
@@ -66,12 +66,18 @@ int media_command(const char *cmd,const char *arg) {
     unsigned hw=CONTROL;
     if (same(cmd,"ddr")) {
         term_print(hw>>31 ? ((hw>>30)&1 ? "DDR2 fault" : "DDR2 ready") : "DDR2 unavailable",RESULT);
+        if ((hw>>6)&511) { term_print("  Animation frames ",RESULT); term_unsigned((hw>>6)&511); }
         if (hw&(1u<<29)) term_print("  Wallpaper loaded",RESULT);
         term_newline();
         return 1;
     }
     quality=(hw>>31) ? DDR : 0;
-    if (same(cmd,"wall")) {
+    if (same(cmd,"anim")) {
+        if (same(arg,"off")) { CONTROL=512; return 1; }
+        if (!quality) { term_print("DDR2 not ready",ERROR_TEXT); term_newline(); return 1; }
+        quality|=CLIP;
+        fps=10;
+    } else if (same(cmd,"wall")) {
         if (same(arg,"off")) { CONTROL=64; return 1; }
         if (!quality) { term_print("DDR2 not ready",ERROR_TEXT); term_newline(); return 1; }
         quality|=WALL|FULL;
@@ -94,11 +100,11 @@ int media_command(const char *cmd,const char *arg) {
     if (fs_busy()) { term_print("Busy",ERROR_TEXT); term_newline(); return 1; }
     unsigned n=fs_request_path(arg,1);
     if (!n) {
-        term_print(fps ? "Usage: play [10|20|30] file":"Usage: view file",ERROR_TEXT);
+        term_print(quality&CLIP ? "Usage: anim file.gif" : fps ? "Usage: play [10|20|30] file":"Usage: view file",ERROR_TEXT);
         term_newline();
         return 1;
     }
-    net_data[0]=fps|(quality&FULL ? 128 : quality ? 64 : 0);
+    net_data[0]=fps|(quality&CLIP ? 192 : quality&FULL ? 128 : quality ? 64 : 0);
     if (!net_file_request(START,n)) {
         term_print("Offline or busy",ERROR_TEXT);
         term_newline();
@@ -108,7 +114,7 @@ int media_command(const char *cmd,const char *arg) {
     mode=fps ? VIDEO:STILL;
     waiting=START;
     token=receiving=paused=host_paused=timed=0;
-    term_notice("Loading... Esc cancels");
+    term_notice(quality&CLIP ? "Caching animation... Esc cancels" : "Loading... Esc cancels");
     return 1;
 }
 
@@ -175,7 +181,13 @@ static void response(unsigned now) {
         heartbeat=now;
     } else {
         if (net_length!=8) { stop("Bad media reply"); return; }
-        if (net_data[0]==END_STREAM) { stop(""); return; }
+        if (net_data[0]==END_STREAM) {
+            if (quality&CLIP) {
+                CONTROL=256;
+                stop("Animation ready. Desktop: G");
+            } else stop("");
+            return;
+        }
         if (net_data[0]==SENT) {
             progress=now;
             skipped+=get32(net_data+4);
@@ -228,7 +240,8 @@ void media_poll(void) {
     if (quality) {
         unsigned wait=retries ? 40 : (quality&FULL ? 150 : 44);
         if (now-sent_at<wait) return;
-        if (retries<(mode==STILL ? 6u:2u)) { ++retries; pull(0); return; }
+        if (retries<(mode==STILL || (quality&CLIP) ? 6u:2u)) { ++retries; pull(0); return; }
+        if (quality&CLIP) { stop("Animation timed out"); return; }
     } else if (now-sent_at < (mode==STILL ? 100u:26u)) return;
     if (mode==STILL) {
         if (++retries>5) stop("Image timed out");

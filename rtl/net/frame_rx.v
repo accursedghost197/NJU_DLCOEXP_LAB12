@@ -4,7 +4,7 @@
 module frame_rx #(parameter HAS_DDR=0)(
     input wire clk, reset, vsync,
     input wire calibrated,drained,mem_fault,
-    output wire hd_write,hd_arm,output wire [21:0] hd_addr,
+    output wire hd_write,hd_arm,output wire [26:0] hd_addr,output reg [8:0] clip_count,
     output reg hd_visible,hd_full,wall_valid,wall_page,
     input wire [15:0] address, input wire write, input wire [31:0] wdata,
     output reg [31:0] read_data,
@@ -14,6 +14,8 @@ module frame_rx #(parameter HAS_DDR=0)(
     output reg front, output reg [1:0] mode
 );
     reg [5:0] control;
+    reg loading_clip;
+    wire [8:0] slot=9'd16+shown[8:0];
     reg [31:0] session, expected, shown, rejected;
     reg [479:0] mask;
     wire hd=HAS_DDR && control[3];
@@ -44,12 +46,13 @@ module frame_rx #(parameter HAS_DDR=0)(
     assign hd_write=store && hd;
     assign hd_arm=arm && hd;
     // 1 MiB pages, 2048-byte slots. Every 1280-byte line is AXI 4K-safe.
-    assign hd_addr={wall,wall ? !wall_page : !front,fragment,offset};
+    // 496 animation slots of 256 KiB above the four display pages.
+    assign hd_addr=loading_clip ? {slot,fragment[6:0],offset} : {5'b0,wall,wall ? !wall_page : !front,fragment,offset};
     assign pixel_addr=base+(index-11'd66);
 
     always @(posedge clk) begin
         case (address)
-            16'h24: read_data<={HAS_DDR && calibrated,HAS_DDR && mem_fault,wall_valid,23'b0,control};
+            16'h24: read_data<={HAS_DDR && calibrated,HAS_DDR && mem_fault,wall_valid,14'b0,clip_count,control};
             16'h30: read_data<={13'b0,reading,armed,displayed,hd ? {16{complete}} : mask[15:0]};
             16'h34: read_data<=shown;
             16'h38: read_data<=rejected;
@@ -59,15 +62,20 @@ module frame_rx #(parameter HAS_DDR=0)(
         vs_d<=vsync;
         if (reset) begin
             hd_visible<=0; hd_full<=0; wall_valid<=0; wall_page<=0;
-            control<=0; session<=0; expected<=0; mask<=0; armed<=0;
+            loading_clip<=0; clip_count<=0; control<=0; session<=0; expected<=0; mask<=0; armed<=0;
             reading<=0; displayed<=0; front<=0; mode<=0; vs_d<=1;
             started<=0; shown<=0; rejected<=0; accept<=0; index<=0;
             base<=0; fragment<=0; history<=0;
         end else begin
             if (HAS_DDR && !calibrated) begin hd_visible<=0; wall_valid<=0; end
+            if (HAS_DDR && !calibrated) clip_count<=0;
             if (write && address==16'h28) session<=wdata;
             if (set_mode) begin
                 control<=HAS_DDR ? wdata[5:0] : {3'b0,wdata[2:0]};
+                loading_clip<=HAS_DDR && wdata[7] && wdata[0] && wdata[3] && !wdata[4];
+                if (wdata[9] || (wdata[7] && !streaming)) clip_count<=0;
+                else if (wdata[8] && loading_clip && safe_to_swap && shown<=496)
+                    clip_count<=shown[8:0];
                 if (wdata[6]) wall_valid<=0;
                 if (wdata[0] && !streaming) begin shown<=0; rejected<=0; end
                 if (stop) started<=0;
@@ -79,16 +87,18 @@ module frame_rx #(parameter HAS_DDR=0)(
                     hd_visible<=0;
                 end
                 else if (complete && safe_to_swap && armed && !control[2] && !arm && !set_mode) begin
-                    if (hd && wall) begin
+                    if (loading_clip) begin
+                        hd_visible<=0;
+                    end else if (hd && wall) begin
                         wall_page<=!wall_page;
                         wall_valid<=1;
                     end else front<=!front;
-                    hd_visible<=hd && !wall;
+                    hd_visible<=hd && !wall && !loading_clip;
                     hd_full<=full;
                     displayed<=1;
                     armed<=0;
                     started<=1;
-                    mode<=hd && wall ? 0 : 1;
+                    mode<=hd && (wall || loading_clip) ? 0 : 1;
                     shown<=shown+1'b1;
                 end else if (!started) begin mode<=0; hd_visible<=0; end
             end
@@ -105,7 +115,7 @@ module frame_rx #(parameter HAS_DDR=0)(
                 end else if (!reading) begin
                     reading<=1;
                     index<=46;
-                    accept<=armed && !complete;
+                    accept<=armed && !complete && (!loading_clip || shown<496);
                 end else begin
                     history<=field;
                     index<=index+1'b1;

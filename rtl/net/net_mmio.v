@@ -5,7 +5,7 @@ module net_mmio #(parameter HAS_DDR=0)(
     input wire clk, reset, eth_clk, eth_reset, link, full100, vsync,
     input wire calibrated,drained,mem_fault,
     output wire hd_write,hd_visible,hd_full,wall_valid,wall_page,hd_arm,
-    output wire [21:0] hd_addr,
+    output wire [26:0] hd_addr,output wire [8:0] clip_count,
     output wire pixel_write, front, output wire [14:0] pixel_addr,
     output wire [7:0] pixel, output wire [1:0] mode,
     input wire crs, rxerr, input wire [1:0] rxd,
@@ -31,7 +31,7 @@ module net_mmio #(parameter HAS_DDR=0)(
     frame_rx #(.HAS_DDR(HAS_DDR)) frames(
         .calibrated(calibrated),.drained(drained),.mem_fault(mem_fault),.hd_arm(hd_arm),
         .hd_write(hd_write),.hd_visible(hd_visible),.hd_full(hd_full),
-        .wall_valid(wall_valid),.wall_page(wall_page),.hd_addr(hd_addr),.clk(clk),.reset(reset),.vsync(vsync),.address(address),
+        .wall_valid(wall_valid),.wall_page(wall_page),.clip_count(clip_count),.hd_addr(hd_addr),.clk(clk),.reset(reset),.vsync(vsync),.address(address),
         .write(write),.wdata(wdata),.read_data(media_control),.ready(media_ready),
         .size(media_length),.data(media_data),.rd_addr(media_addr),.pop(media_pop),
         .streaming(streaming),.pixel_write(pixel_write),.pixel_addr(pixel_addr),

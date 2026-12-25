@@ -8,7 +8,7 @@ module ddr_test;
     reg [9:0] x=0,y=0;
     wire [11:0] rgb;
     wire ready,drained,fault,arm,store,active,full,front,wall,wall_page;
-    wire [21:0] addr;
+    wire [26:0] addr;
     reg [15:0] address=0;
     reg write=0,offer=0;
     reg [31:0] ctl=0;
@@ -35,7 +35,7 @@ module ddr_test;
     wire awready=cycles[0],wready=cycles[1],arready=cycles[2];
     video_dma dut(.clk(clk),.ui(ui),.ui_reset(reset),.reset(reset),.calib(calib),
         .vsync(vsync),.valid(valid),.x(x),.y(y),.arm(arm),.store(store),
-        .byte_addr(addr),.data(data),.active(active),.front(front),.full(full),
+        .clip_slot(9'd0),.byte_addr(addr),.data(data),.active(active),.front(front),.full(full),
         .wall_valid(wall),.wall_page(wall_page),.rgb(rgb),.ready(ready),
         .drained(drained),.fault(fault),.awaddr(awaddr),.awvalid(awvalid),
         .awready(awready),.wdata(wdata),.wvalid(wvalid),.wready(wready),
@@ -83,7 +83,7 @@ module ddr_test;
         .music_data(16'd0),.music_cursor(16'd0),.x(x),.y(y),.screen_write(1'b0),
         .first_write(1'b0),.cursor_write(cursor_we),.theme_write(1'b0),.address(15'd0),
         .write_data(32'h1c000),.aligned(32'd0),.lanes(4'd0),.rgb(desktop),.read_pair(),
-        .wall_valid(wall),.wall_rgb(rgb));
+        .clip_count(9'd0),.clip_sprite(13'd0),.wall_valid(wall),.wall_rgb(rgb));
 `endif
     task send;
         input integer slot,total,seq;
