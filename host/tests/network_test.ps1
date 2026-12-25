@@ -59,12 +59,33 @@ try {
     $AdapterId=[guid]::Empty
     Invoke-Network
     if ((Test-Path $state) -or ($changes -join ',') -ne 'Board,DHCP') { throw 'Bad restore sequence' }
+    $dhcp='Disabled'
+    $ip=[pscustomobject]@{InterfaceIndex=3;IPAddress='169.254.81.114';PrefixLength=16;PrefixOrigin='WellKnown'}
+    Assert-Mode Custom
+    Set-Content -LiteralPath $state -Value $wifi.InterfaceGuid -Encoding ascii
+    Assert-Mode Custom
+    Set-Content -LiteralPath $state -Value $guid -Encoding ascii
+    Assert-Mode Recover
+    $ip.PrefixOrigin='Manual'
+    Assert-Mode Custom
+    $ip.PrefixOrigin='WellKnown'
+    $route=[pscustomobject]@{InterfaceIndex=3;DestinationPrefix='0.0.0.0/0'}
+    Assert-Mode Custom
+    $route=$null
+    $Action='Apply'
+    Invoke-Network
+    Assert-Mode Board
+    $Action='Undo'
+    Invoke-Network
+    Assert-Mode DHCP
+    if (($changes -join ',') -ne 'Board,DHCP,Board,DHCP') { throw 'Recovery failed' }
+    $changes=@()
     function Wait-Address { throw 'Mock timeout' }
     Set-Content -LiteralPath $state -Value $guid -Encoding ascii
     $Action='Apply'
     Expect-Blocked 'Mock timeout'
     Assert-Mode DHCP
-    if (($changes -join ',') -ne 'Board,DHCP,Board,DHCP') { throw 'Rollback failed' }
+    if (($changes -join ',') -ne 'Board,DHCP') { throw 'Rollback failed' }
     Write-Host 'PASS network: Ethernet, DHCP, static guard, restore, rollback'
 } finally {
     if (Test-Path $state) { Remove-Item -LiteralPath $state }

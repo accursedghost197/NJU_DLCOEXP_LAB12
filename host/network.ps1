@@ -37,6 +37,14 @@ function Get-Mode($card) {
         })) { return 'DHCP' }
     if ($dhcp -eq 'Disabled' -and !$gw.Count -and $ips.Count -eq 1 -and
         $ips[0].IPAddress -eq $target -and $ips[0].PrefixLength -eq 30) { return 'Board' }
+    # A temporary netsh address can disappear across link resets. Only
+    # reclaim Windows' automatic link-local address for our saved adapter.
+    if ($dhcp -eq 'Disabled' -and !$gw.Count -and $ips.Count -eq 1 -and
+        $ips[0].PrefixOrigin -eq 'WellKnown' -and $ips[0].PrefixLength -eq 16 -and
+        $ips[0].IPAddress -like '169.254.*' -and (Test-Path -LiteralPath $state) -and
+        [guid](Get-Content -LiteralPath $state -Raw).Trim() -eq [guid]$card.InterfaceGuid) {
+        return 'Recover'
+    }
     if ($dhcp -eq 'Disabled' -and !$gw.Count -and !$ips.Count) { return 'Empty' }
     return 'Custom'
 }
@@ -106,12 +114,12 @@ function Invoke-Network {
         return
     }
     if ($card.Status -ne 'Up') { throw 'Connect the board and check Ethernet link first.' }
-    if ($mode -notin 'Board','DHCP') { throw 'Custom IPv4 settings detected. Configure the board link manually.' }
+    if ($mode -notin 'Board','DHCP','Recover') { throw 'Custom IPv4 settings detected. Configure the board link manually.' }
     if (Get-NetIPAddress -AddressFamily IPv4 | Where-Object {
         $_.InterfaceIndex -ne $card.ifIndex -and $_.IPAddress -in $target,'192.168.77.2'
     }) { throw 'Board address conflict on another adapter.' }
     if ($Action -eq 'Apply') {
-        if ($mode -ne 'DHCP' -or !$saved -or [guid](Get-Content -LiteralPath $state -Raw).Trim() -ne [guid]$card.InterfaceGuid) {
+        if ($mode -notin 'DHCP','Recover' -or !$saved -or [guid](Get-Content -LiteralPath $state -Raw).Trim() -ne [guid]$card.InterfaceGuid) {
             throw 'Adapter state changed. Aborting.'
         }
         try {
@@ -131,7 +139,7 @@ function Invoke-Network {
     if ([version]((& $node --version).TrimStart('v')) -lt [version]'22.2') {
         throw 'Node.js 22.2+ required.'
     }
-    if ($saved -and ($mode -ne 'Board' -or [guid](Get-Content -LiteralPath $state -Raw).Trim() -ne [guid]$card.InterfaceGuid)) {
+    if ($saved -and ([guid]::Empty -eq [guid]$card.InterfaceGuid -or [guid](Get-Content -LiteralPath $state -Raw).Trim() -ne [guid]$card.InterfaceGuid)) {
         throw 'Run myos-restore.cmd first.'
     }
     if (Get-NetUDPEndpoint | Where-Object { $_.LocalAddress -in '0.0.0.0',$target -and $_.LocalPort -in 4012,4013 }) {
@@ -139,8 +147,8 @@ function Invoke-Network {
     }
     Write-Host 'Use only a trusted direct cable to the FPGA. Ethernet Internet will disconnect. Keep Wi-Fi for Codex.'
     if ((Read-Host 'Type YES to start') -ne 'YES') { Write-Host 'Cancelled.'; return }
-    if ($mode -eq 'DHCP') {
-        New-Item -Path $state -ItemType File -Value ([string]$card.InterfaceGuid) | Out-Null
+    if ($mode -in 'DHCP','Recover') {
+        if (!$saved) { New-Item -Path $state -ItemType File -Value ([string]$card.InterfaceGuid) | Out-Null }
         Invoke-AdminStep 'Apply' $card
     }
     Wait-Address $card 'Board'
