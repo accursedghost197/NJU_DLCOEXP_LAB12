@@ -20,7 +20,7 @@ SW1、SW15 先置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线
 | `sysinfo`、`theme dark\|amber\|green` | 显示系统和链路信息，切换默认、琥珀、绿色主题 |
 | `hello`、`time` | `Hello World!`、复位后的运行秒数 |
 | `fib N` | N 取 0–47。`fib 12` 得 `144`，`fib 48` 给出用法 |
-| `desktop` | 方向键选图标，Tab 顺选，Shift+Tab 逆选，Enter 打开。1 文件，2 终端，3 性能，4 回放最新流水线记录（无记录时演示），5 外设，6 彩条，7 或 A 音频。Esc 返回，T 回终端 |
+| `desktop` | 方向键选图标，Tab 顺选，Shift+Tab 逆选，Enter 打开。1 文件，2 终端，3 性能，4 回放最新流水线记录（无记录时演示），5 外设，6 彩条，7 或 A 音频，8 数字合并。Esc 返回，T 回终端 |
 | `trace demo`、`trace` | 离线演示或回看最近一次应用。方向键单周期，PgUp / PgDn 翻页，Home / End 首尾，N / P 定位停顿或冲刷，空格播放或暂停，Esc / Ctrl+C 返回 |
 | `trace first`、`trace last`、`trace clear` | 选择以后应用开头或结尾的 256 个周期，默认结尾。clear 清除记录。[操作示例](m12.md) |
 | `bench` | 运行全部基准，检查七行 PASS。可单测 `fib`、`sort`、`matrix`、`crc`、`copy`、`pipe`，如 `bench sort` |
@@ -46,6 +46,10 @@ SW1、SW15 先置 0。接 VGA 显示器、USB HOST 键盘和 PROG/UART 编程线
 **验收**　输入 `fib 12`，先不回车。按两次 Shift+←，再按 Ctrl+X、Ctrl+V、Enter。看到 `144` 后按 Ctrl+Shift+↑、Shift+End、Ctrl+C、Esc、Ctrl+V，输入行应出现 `144`。按 Ctrl+C 清空。连续执行三次 `help`，再翻页检查回滚。
 
 命令行最多 127 个可打印 ASCII 字符。板上剪贴板上限 511 字节，与电脑独立。多行粘贴到命令行时换行变空格。复位会清空草稿、回滚、命令历史和剪贴板。
+
+### 2048 · Tile Garden
+
+输入 `desktop`，在键盘按 8。用板载 BTNU、BTND、BTNL、BTNR 移动 4×4 棋盘，按一次走一步，松开再按。同值方块每步最多合并一次，分数累加合并后的数值。只有有效移动才补入新方块。达到 2048 或无路可走时，按板上中心键重新开始。键盘 R 随时重开，Esc 返回桌面。无需网线。
 
 ### 离线音频工作台
 

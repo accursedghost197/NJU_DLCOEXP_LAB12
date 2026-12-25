@@ -8,6 +8,8 @@
 
 预览由 XSim 每四帧采集一次，测试在中途将模拟链路从 IDLE 切到 LINK。实板按实际连接状态显示。
 
+**Tile Garden**　输入 `desktop`，按 8 进入 4×4 数字合并游戏。用板上四个方向按钮移动，目标 2048。R 重开，Esc 回桌面。[游戏画面](build/garden.png)
+
 **离线音频工作台**　只需加载 [lab12_top.bit](build/lab12_top.bit)。终端输入 `audio` 或桌面按 7 / A，接音箱，SW15 拨到 1。在 `audio>` 输入 `play` 播放内置曲目、`synth` 调音色、`daw` 编排 12 轨循环。播放中按 W 看波形，V 看最近 32 段的峰值。LED 跟随音量，数码管显示分秒。退出后回到原界面。SW1 仍控制网络启动。[快速演示](docs/usage.md#离线音频工作台) · [整合设计](docs/audio.md)
 
 | V · 振幅峰值 | W · 实时波形 |
@@ -38,7 +40,7 @@
 
 ## 从哪里开始
 
-**验收交付版 `lab12-final.5`**　`run` 和 `netboot` 完成后保留工作目录、命令历史、剪贴板、回滚和在线 Agent 会话。新版主机服务会向 Agent 提供板端 SDK，先交叉编译检查再交给用户确认。见[连续开发演示](docs/usage.md#6-c-下载与拔线运行)。需要从仓库准备演示环境时，先在根目录运行 `node host/make_media.mjs` 和 `node host/build.mjs` 生成测试媒体并试编译四个 C++ 示例。共享文件位于仓库旁的 `lab12-share`，请勿将个人文件提交到仓库。
+**验收交付版 `lab12-final.6`**　`run` 和 `netboot` 完成后保留工作目录、命令历史、剪贴板、回滚和在线 Agent 会话。新版主机服务会向 Agent 提供板端 SDK，先交叉编译检查再交给用户确认。见[连续开发演示](docs/usage.md#6-c-下载与拔线运行)。需要从仓库准备演示环境时，先在根目录运行 `node host/make_media.mjs` 和 `node host/build.mjs` 生成测试媒体并试编译四个 C++ 示例。共享文件位于仓库旁的 `lab12-share`，请勿将个人文件提交到仓库。
 
 | 目标 | 准备 | 第一次验证 |
 | --- | --- | --- |
@@ -161,7 +163,7 @@ node host/tests/media_test.mjs --minute
 `lab12-final.5` 已重新生成位流。XSim 检查程序返回后的回滚、命令历史、剪贴板、目录和连续 ASK 报文。UDP 回环测试使用模拟 Agent 和真实交叉编译器，验证编译、加载后可追问，以及重新握手会清除旧记录。下表保留 `lab12-final.3` 的整机回归记录，资源与时序已对照新版报告。`lab12-final.4` 另通过了 Windows 网卡脚本模拟测试，实际切换与恢复需在直连时验证。[动画、可视化与显存压缩](docs/visuals.md) 记录本次硬件变化。[整合版审查与修复记录](docs/final-review.md) 包含界面变化、性能对比与实板复测步骤。推荐使用同一提交中的位流与服务。可在 PowerShell 执行 `Get-FileHash build/lab12_top.bit` 核对 SHA-256。
 
 ```text
-7204D815CF5058A9521B8A871BF2560426F98FBF6CB635E9213666376E97F17C
+0F09B5335FA6F95DED8A0EC30F8FE63A294EF041920A8FFFE35995A064E9F6C6
 ```
 
 | 项目 | 双核整合版结果 |

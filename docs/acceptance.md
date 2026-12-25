@@ -1,4 +1,4 @@
-# MyOS · final.5 验收审查
+# MyOS · final.6 验收审查
 
 [操作手册](usage.md) · [位流](../build/lab12_top.bit) · [构建与回归](../README.md#构建与回归)
 
@@ -10,9 +10,13 @@
 4. 启动一次 `node host/lab12d.mjs`，看到 listening 后在板端运行 `net connect`、`net probe`。以 Host online 确认服务可达。重新握手前保存回答，处理完待确认的文件变更。
 5. 显示 `[ask] ready gpt-6.3-astra low` 后再测英文问答。空会话检查不会消耗一次提问，无法保证真实回答延迟或账号额度。只在专用演示目录中操作，先按 N 放弃一次，再按 Y 写入并用 cat 核对。
 
+## 数字合并游戏
+
+桌面按 8。用板上四个方向按钮各走一步，长按应只移动一次。R 重开，Esc 返回桌面。已通过主机逻辑测试和 XSim 按键、显示与返回测试，实物手感待验。
+
 ## 应用返回后继续开发
 
-使用 final.5 位流。运行 `cd /src`，先用 `ask Remember the word ORBIT`，读完回复后执行 `netboot ok`。看到 OK 和 Exit 7 后，按 ↑ 检查上条命令。按 ↓ 返回空行，输入 `pwd` 应为 `/src`。直接执行 `ask + What word did I give you?`，确认回答包含 ORBIT。期间不要重新握手。上板前后也可按[使用手册](usage.md#6-c-下载与拔线运行)把加法改为乘法，验证连续开发。
+使用 final.6 位流。运行 `cd /src`，先用 `ask Remember the word ORBIT`，读完回复后执行 `netboot ok`。看到 OK 和 Exit 7 后，按 ↑ 检查上条命令。按 ↓ 返回空行，输入 `pwd` 应为 `/src`。直接执行 `ask + What word did I give you?`，确认回答包含 ORBIT。期间不要重新握手。上板前后也可按[使用手册](usage.md#6-c-下载与拔线运行)把加法改为乘法，验证连续开发。
 
 本次已完成真实交叉编译、模拟 Agent 的网络回环及 XSim 返回路径检查。未进行真实账号提问和实板验收。
 
