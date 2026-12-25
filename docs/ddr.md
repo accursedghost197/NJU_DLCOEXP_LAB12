@@ -4,6 +4,8 @@
 
 ## 快速演示
 
+以下命令使用本地交付包的素材名。仅从 GitHub 下载时，请先运行 `node host/make_media.mjs`，用 `test.png`、`demo.gif`、`clip.mp4` 替换对应的图片、动图和视频。高清角色需另放 `../lab12-share/media/mascot.gif`，没有该文件时可跳过 `anim`，直接按 G 演示内置动画。
+
 1. 在 Nexys A7-100T 上加载 [lab12_ddr.bit](../build/lab12_ddr.bit)。保留的 [lab12_top.bit](../build/lab12_top.bit) 是 final.8 兼容版。把 SW0、SW1 置 0，连接 USB 键盘与 VGA。切换不同位流后重新连接网络会话。
 2. 启动与本版匹配的 `lab12d`。如果旧服务仍在运行，先处理完未保存的问答和文件改动，再重启。沿用[原有直连网卡与恢复流程](usage.md)。服务启动后，先在板端执行下列命令。
 
